@@ -2,12 +2,23 @@
 %TAG !u! tag:unity3d.com,2011:
 --- !u!1045 &1
 EditorBuildSettings:
-  m_ObjectHideFlags: 0
   serializedVersion: 2
+  m_ObjectHideFlags: 0
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
-  m_configObjects:
-    com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+    path: Assets/FullCount/09. Scenes/TitleScene.unity
+    guid: cedf325b00f43c14083f708871f18909
+  - enabled: 1
+    path: Assets/FullCount/09. Scenes/LobbyScene.unity
+    guid: 67895069f80039b4ebf7cc10650fd5da
+  - enabled: 1
+    path: Assets/FullCount/09. Scenes/LoadingScene.unity
+    guid: b04254172f65d2d43a2099a6d8f8135c
+  - enabled: 1
+    path: Assets/FullCount/09. Scenes/RoomScene.unity
+    guid: 8319e3c080f7f1c4babdedeb0e61991c
+  - enabled: 1
+    path: Assets/FullCount/09. Scenes/GameScene.unity
+    guid: 5ab575c6081e7384caa96165b1afe329
+  m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

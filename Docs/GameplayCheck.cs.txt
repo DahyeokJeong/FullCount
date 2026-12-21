@@ -1,0 +1,98 @@
+using UnityEngine;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using FullCount;
+using System.Linq;
+using System.Reflection;
+[InitializeOnLoad] public static class HitCheck {
+ const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Static;
+ static HitCheck(){if(SessionState.GetBool("fc",false))EditorApplication.update+=Tick;}
+ static void Check(bool ok,string msg){if(!ok)throw new System.Exception(msg);}
+ public static void Run(){
+ foreach(string scene in new[]{"GameScene","TestScene"}){
+ EditorSceneManager.OpenScene("Assets/FullCount/09. Scenes/"+scene+".unity");
+ var board=Object.FindFirstObjectByType<OutfieldResultLayout>().Distribution;
+ Check(board.Length==9&&board.Count(x=>x==PocketKind.Out)==3&&board.Count(x=>x==PocketKind.Single)==3,"board");
+ var plan=typeof(BonusDirector).Assembly.GetType("FullCount.MatchSkills").GetMethod("Plan",flags);
+ foreach(byte v in new byte[]{40,45,60,80}){
+ var skills=Enumerable.Repeat(v,8).ToArray();int tier=System.Array.IndexOf(new byte[]{40,45,60,80},v);
+ object[] args={board,skills,0,new bool[9],null,-1};plan.Invoke(null,args);
+ var result=(PocketKind[])args[4];Check(result.Count(x=>x==PocketKind.Out)==3-tier&&result.Count(x=>x==PocketKind.HomeRun)==Mathf.Max(1,tier),"attack");
+ args[2]=1;plan.Invoke(null,args);Check(((PocketKind[])args[4]).Count(x=>x==PocketKind.Out)==3+(tier==3?2:Mathf.Min(1,tier)),"stuff");
+ }
+ var gauge=Object.FindFirstObjectByType<PitchPreviewUI>();
+ var bar=(UnityEngine.UI.Image)typeof(PitchPreviewUI).GetField("staminaBar",flags).GetValue(gauge);
+ Check(bar && bar.transform.parent.name=="Stamina_Track"&&bar.transform.parent.childCount==2,"bar");
+ var wheel=Object.FindFirstObjectByType<DoublePlayRoulette>(FindObjectsInactive.Include);
+ var wt=typeof(DoublePlayRoulette);
+ foreach(bool fly in new[]{true,false})for(int run=0;run<=3;run++){
+ wt.GetField("sacrificeFly",flags).SetValue(wheel,fly);
+ wt.GetField("mask",flags).SetValue(wheel,(byte)85);
+ wt.GetMethod("PlanTiers",flags).Invoke(wheel,new object[]{run,run});
+ int attack=(byte)wt.GetField("attackMask",flags).GetValue(wheel);
+ int final=(byte)wt.GetField("finalMask",flags).GetValue(wheel);
+ Check(final==85&&Enumerable.Range(0,8).Count(i=>((attack&(1<<i))!=0)==fly)==new[]{4,5,6,8}[run],"roulette");
+ }
+ Debug.Log("FC bound "+scene);}
+ for(int bases=0;bases<8;bases++)for(byte mask=0;mask<8;mask++)foreach(var hit in new[]{PlayResult.Single,PlayResult.Double}){
+ var s=new GameState();int total=1;
+ for(int n=0;n<3;n++)if((bases&(1<<n))!=0){total++;string name=new[]{"First","Second","Third"}[n];typeof(GameState).GetProperty(name+"Base").SetValue(s,true);typeof(GameState).GetField(name.ToLower()+"Slot",flags).SetValue(s,(byte)(n+2));}
+ var a=BaseballRules.Apply(s,hit,out _,0,mask);
+ var slots=new[]{"firstSlot","secondSlot","thirdSlot"}.Select(k=>(byte)typeof(GameState).GetField(k,flags).GetValue(a)).Where(k=>k>0);
+ Check(slots.Distinct().Count()+a.AwayScore==total,"runner collision");
+ }
+ Debug.Log("FC runners 128");
+ SessionState.SetBool("fc",true);EditorApplication.update+=Tick;EditorApplication.EnterPlaymode();}
+ static int phase;static double stamp; static void Tick(){
+ if(!EditorApplication.isPlaying||Time.frameCount<4)return;
+ try{
+ if(phase==2){
+ if(EditorApplication.timeSinceStartup-stamp<2)return;
+ Check(Time.timeScale==1,"time restoration");Debug.Log("FC impact time restored");
+ var p=Object.FindFirstObjectByType<PlayerController>();
+ p.Stamina.ApplyNetwork(0);
+ typeof(PlayerController).GetMethod("CommitPitch",flags).Invoke(p,new object[]{.5f,false});
+ typeof(PlayerController).GetMethod("LaunchPitch",flags).Invoke(p,new object[]{.5f,false});
+ Check(p.IsPitching&&p.Stamina.Current==0,"empty pitch");
+ Object.FindFirstObjectByType<PauseMenuUI>().Toggle();Check(!PauseMenuUI.IsPaused,"midpitch pause");
+ Debug.Log("FC released at zero");Debug.Log("FC PASS");EditorApplication.Exit(0);return;
+ }
+ if(Time.time>45)throw new System.Exception("timeout");
+ var flow=Object.FindFirstObjectByType<PlayerController>();if(!flow||!flow.IsReady||Time.time<1)return;
+ var b=flow.GetComponent<BonusDirector>();
+ var data=(byte[])typeof(BonusDirector).GetProperty("Packet",flags).GetValue(b);
+ if(data==null)return;
+ var menu=Object.FindFirstObjectByType<PauseMenuUI>();
+ if(Time.time<3)return;
+ if(phase==0){
+ menu.Toggle();if(!PauseMenuUI.IsPaused)return;
+ var g=flow.GetComponent<GameController>();
+ flow.Stamina.ApplyNetwork(.1f);
+ Check((bool)typeof(GameController).GetMethod("Substitute",flags).Invoke(g,new object[]{9,12}) && flow.Stamina.Remaining==1,"sub");
+ Debug.Log("FC pitcher changed");
+ Check(Time.timeScale==0,"pause");typeof(PauseMenuUI).GetField("deadline",flags).SetValue(menu,0d);phase=1;return;
+ }
+ if(PauseMenuUI.IsPaused||(bool)typeof(PlayerController).GetProperty("RollingSlots",flags).GetValue(flow))return;
+ for(int i=0;i<4;i++){menu.Toggle();Check(PauseMenuUI.IsPaused,"quota");menu.Resume();}
+ menu.Toggle();Check(!PauseMenuUI.IsPaused&&Time.timeScale>0,"limit");Debug.Log("FC pause timer and quota");
+ var st=flow.Stamina;
+ data[4]=data[5]=data[6]=data[7]=80;
+ foreach(float f in new[]{1f,.3f,.1f,0f}){
+ st.ApplyNetwork(f);Check(Mathf.Abs(b.Boost(7)-(f==1?1:f==.3f?.85f:f==.1f?.7f:.4f))<.001f,"stamina "+f);
+ }
+ st.ApplyNetwork(1);
+ Debug.Log("FC stamina");
+ Check(Mathf.Abs(st.Cost(1)/st.Cost(.5f)-1.75f)<.001f,"cost");
+ var ui=flow.GetComponent<PitchPreviewUI>();var resolve=typeof(PitchPreviewUI).GetMethod("ResolvePitch",flags);
+ float x=((Vector3)typeof(PlayerController).GetProperty("PitchOrigin",flags).GetValue(flow)).x;var t=typeof(PitchPreviewUI);float lo=(float)t.GetField("bottom",flags).GetValue(ui),hi=(float)t.GetField("top",flags).GetValue(ui);
+ Debug.Log("FC height "+lo+" "+flow.PitchOrigin.y+" "+hi);
+ Check(!float.IsInfinity(lo)&&lo<flow.PitchOrigin.y&&flow.PitchOrigin.y<hi,"prediction height");
+ ui.ConfigurePredictionLanes(x-1,x,x+1,.4f);
+ int miss=0;for(int i=0;i<1000;i++)if((float)resolve.Invoke(ui,new object[]{x,.6f,false})!=x)miss++;
+ Debug.Log("FC boundaries "+miss);Check(miss>320&&miss<480,"control");
+ var fx=Object.FindFirstObjectByType<SweetSpotImpactEffect>();
+ typeof(SweetSpotImpactEffect).GetMethod("PreviewPerfect",flags).Invoke(fx,null);
+ Check(Time.timeScale==0&&GameObject.Find("Perfect_Hit_Title"),"hit stop");
+ phase=2;stamp=EditorApplication.timeSinceStartup;
+ }catch(System.Exception e){Debug.LogException(e);EditorApplication.Exit(1);}}
+}

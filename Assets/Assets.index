@@ -1,0 +1,13 @@
+{
+    "name": "Assets",
+    "type": "asset",
+    "roots": ["Assets"],
+    "includes": [],
+    "excludes": [],
+    "options": {
+        "types": true,
+        "properties": true,
+        "extended": false,
+        "dependencies": true
+    }
+}

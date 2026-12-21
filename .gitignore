@@ -1,45 +1,24 @@
-# Unity-generated caches and temporary files
-/[Ll]ibrary/
-/[Tt]emp/
-/[Oo]bj/
-/[Ll]ogs/
-/[Mm]emoryCaptures/
-/[Rr]ecordings/
-
-# Build output
-/[Bb]uild/
-/[Bb]uilds/
-
-# Keep Assets (including .meta files), Packages, ProjectSettings,
-# and UserSettings under version control.
-# Docs and SourceAssets are also included.
-
-# IDE caches and generated project files
+/Library/
+/Logs/
+/Temp/
+/UserSettings/
+/Recovery/
+/Build*/
+*.csproj
+*.sln*
+*.lnk
+*.keystore
+google-services.json
+GoogleService-Info.plist
+*.p12
+*.p8
+.env
 .vs/
 .idea/
-.gradle/
-*.csproj
-*.unityproj
-*.sln
-*.slnx
-*.suo
-*.user
-*.userprefs
-*.pidb
-*.booproj
-*.svd
-*.opendb
-*.VC.db
-*.pidb.meta
-*.pdb.meta
-*.mdb.meta
-
-# Unity crash reports and exported packages
-/sysinfo.txt
-/crashlytics-build.properties
-*.unitypackage
-
-# Operating system files
-.DS_Store
-Thumbs.db
-Desktop.ini
+/Obj/
+/obj/
+*.jks
+google-services.json.meta
+GoogleService-Info.plist.meta
+google-services-desktop.json
+google-services-desktop.json.meta
