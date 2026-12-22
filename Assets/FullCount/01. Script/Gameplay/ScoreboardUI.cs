@@ -166,7 +166,7 @@ public sealed class ScoreboardUI : MonoBehaviour
 		}
 		if (!(display == null))
 		{
-			display.text = string.Format("AWAY  {0}     HOME  {1}     {2}  {3}\n", state.AwayScore, state.HomeScore, state.IsTop ? "TOP" : "BOTTOM", state.Inning) + string.Format("BALL {0}   STRIKE {1}   OUT {2}      BASES: 1[{3}] 2[{4}] 3[{5}]", state.Balls, state.Strikes, state.Outs, state.FirstBase ? "X" : " ", state.SecondBase ? "X" : " ", state.ThirdBase ? "X" : " ");
+			display.text = string.Format("HOME  {0}     AWAY  {1}     {2}  {3}\n", state.HomeScore, state.AwayScore, state.IsTop ? "TOP" : "BOTTOM", state.Inning) + string.Format("BALL {0}   STRIKE {1}   OUT {2}      BASES: 1[{3}] 2[{4}] 3[{5}]", state.Balls, state.Strikes, state.Outs, state.FirstBase ? "X" : " ", state.SecondBase ? "X" : " ", state.ThirdBase ? "X" : " ");
 		}
 	}
 

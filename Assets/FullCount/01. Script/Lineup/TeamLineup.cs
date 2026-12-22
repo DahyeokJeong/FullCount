@@ -14,6 +14,13 @@ namespace FullCount
         public int xp, points, level = 1;
         public int appearances, atBats, hits, homers, walks, strikeouts, outs;
         public int Invested => stats.Sum(n => n - 40);
+        public const int StarterPoints = 20;
+        public bool AtGrowthCap(GrowthRules rules) => Invested + points >= StarterPoints + rules.maxPoints;
+        public void RefundStats()
+        {
+            points += Invested;
+            for (int k = 0; k < 4; k++) stats[k] = 40;
+        }
         public static int Tier(int value) => value >= 80 ? 3 : value >= 60 ? 2 : value >= 45 ? 1 : 0;
 
         internal int ExperienceTo(LineupPlayer after,GrowthRules rules) =>
@@ -21,15 +28,15 @@ namespace FullCount
 
         public void Award(int amount, GrowthRules rules)
         {
-            if (Invested + points >= rules.maxPoints) return;
+            if (AtGrowthCap(rules)) return;
             xp += amount;
-            while (xp >= rules.xpPerLevel && Invested + points < rules.maxPoints)
+            while (xp >= rules.xpPerLevel && !AtGrowthCap(rules))
             {
                 xp -= rules.xpPerLevel;
                 level++;
-                points += Math.Min(rules.pointsPerLevel, rules.maxPoints - Invested - points);
+                points += Math.Min(rules.pointsPerLevel, StarterPoints + rules.maxPoints - Invested - points);
             }
-            if (Invested + points >= rules.maxPoints) xp = 0;
+            if (AtGrowthCap(rules)) xp = 0;
         }
     }
 
@@ -39,10 +46,20 @@ namespace FullCount
         public static readonly string[] Positions = {"포수","1루수","2루수","3루수","유격수","좌익수","중견수","우익수","지명타자","투수"};
         public static readonly string[] Hitting = {"컨택","파워","주루","수비"};
         public static readonly string[] Pitching = {"체력","구속","구위","제구"};
-        private const string Key = "FullCount.Lineup.v1";
+        private static string Key => AccountSave.Key("FullCount.Lineup.v1");
         public LineupPlayer[] players = new LineupPlayer[14];
 
         [SerializeField] private bool namesAssigned;
+        [SerializeField] private bool startersAssigned;
+        // Initial roster order only. Bonuses travel with the player after a swap.
+        private static readonly int[,] StarterBonuses = {
+            { 8, 1, 9, 2 }, { 9, 2, 5, 4 }, { 8, 7, 3, 2 },
+            { 5,12, 1, 2 }, { 6, 9, 2, 3 }, { 5, 6, 3, 6 },
+            { 4, 4, 4, 8 }, { 3, 2, 5,10 }, { 6, 2, 8, 4 },
+            { 9, 3, 3, 5 }, // starter
+            {10, 8, 1, 1 }, { 3, 1,13, 3 }, // pinch hitter, runner
+            { 4, 4, 5, 7 }, { 1, 8, 8, 3 }  // relief, closer
+        };
         private static readonly string[] DefaultNames = {
             "한도윤","윤태현","박준서","오재민","서지훈","강민혁","김시우",
             "정하준","이건우","최우진","송현준","유승호","배유찬","문태성"
@@ -64,6 +81,16 @@ namespace FullCount
             {
                 var p = team.players[i] ??= new LineupPlayer { position = Pitcher(i) ? 9 : i >= 10 ? 8 : i };
                 if (p.number == 0) p.number = i+1;
+                if (!team.startersAssigned)
+                {
+                    int role = p.number >= 1 && p.number <= 14 ? p.number - 1 : i;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int value = p.stats[k] + StarterBonuses[role,k];
+                        p.stats[k] = Math.Min(80, value);
+                        p.points += value - p.stats[k];
+                    }
+                }
                 if (string.IsNullOrWhiteSpace(p.name) || (!team.namesAssigned && IsPlaceholder(p.name)))
                 {
                     int start = Mathf.Clamp(p.number-1,0,DefaultNames.Length-1);
@@ -77,6 +104,7 @@ namespace FullCount
                 }
             }
             team.namesAssigned=true;
+            team.startersAssigned=true;
             if (!team.players.Any(p=>p.representative)) team.players[0].representative = true;
             return team;
         }
@@ -92,6 +120,7 @@ namespace FullCount
         {
             PlayerPrefs.SetString(Key, JsonUtility.ToJson(this));
             PlayerPrefs.Save();
+            AccountSave.Changed();
         }
 
         public static bool Pitcher(int slot) => slot == 9 || slot >= 12;

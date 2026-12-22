@@ -56,7 +56,7 @@ internal struct MatchProfileStats
 
 	private static string Key(bool multiplayer)
 	{
-		return "FullCount.Demo.Stats." + (multiplayer ? "Friendly" : "Single") + "." + PlayerProfile.DisplayName;
+		return AccountSave.Key("FullCount.Demo.Stats." + (multiplayer ? "Friendly" : "Single") + "." + PlayerProfile.DisplayName);
 	}
 
 	public static MatchProfileStats Load(bool multiplayer)
@@ -79,6 +79,7 @@ internal struct MatchProfileStats
 	public void Stage(bool multiplayer)
 	{
 		PlayerPrefs.SetString(Key(multiplayer), JsonUtility.ToJson(this));
+		AccountSave.Changed();
 	}
 
 	public MatchProfileStats WithResult(GameState state, bool home, int margin)

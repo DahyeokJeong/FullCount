@@ -42,13 +42,40 @@ public sealed class MatchResultPanel : MonoBehaviour
     public Text growthTitle;
     public Button reservePage;
     public Text pageLabel;
-    private bool reserves;
     public Text[] growthCells;
+
+    [SerializeField] private GameObject resultCard, growthCard;
+    [SerializeField] private Text toggleLabel;
+    [SerializeField] private RectTransform[] experienceFills;
+    [SerializeField, Min(.1f)] private float growthSeconds = 1.6f;
+    private bool reserves, hasDetails, sampleData;
     private TeamLineup starters, final;
-    private bool sampleData;
+    private GrowthRules rules;
+    private readonly bool[] played = new bool[2];
+    private Coroutine animationRun;
+
     private void ShowGrowth()
     {
-        if (starters!=null) RenderGrowth(starters,final,sampleData);
+        if (!resultCard.activeSelf) return;
+        resultCard.SetActive(false);
+        growthPanel.SetActive(true);
+        growthPanel.transform.SetAsLastSibling();
+        ShowPage(false, false);
+    }
+
+    private void ToggleRecords() => ShowPage(!recordPanel.activeSelf, reserves);
+    private void ToggleReserves() => ShowPage(recordPanel.activeSelf, !reserves);
+
+    private void ShowPage(bool records, bool substitutes)
+    {
+        if (animationRun != null) StopCoroutine(animationRun);
+        animationRun = null;
+        reserves = substitutes;
+        growthCard.SetActive(!records);
+        recordPanel.SetActive(records);
+        toggleLabel.text = records ? "선수 성장" : "선수 기록";
+        if (records) Records(substitutes);
+        else RenderGrowth();
     }
 
     internal void PreviewGrowth()
@@ -81,67 +108,114 @@ public sealed class MatchResultPanel : MonoBehaviour
         final=after;
     }
 
-    private void RenderGrowth(TeamLineup before,TeamLineup after,bool sample,bool showReserves=false)
+    private void RenderGrowth()
     {
-        reserves=showReserves;
-        bool used=false;
-        for(int i=10;i<14;i++)used |= after.players[i].appearances>before.players[i].appearances;
-        reservePage.gameObject.SetActive(!sample && used);
-        pageLabel.text=reserves?"선발 선수":"교체 선수";
-        growthTitle.text=sample?"선수 성장    /    테스트  ·  저장 안 됨":"경기 결과    /    선수 성장";
-        var rules=GrowthRules.Current;
-        for(int i=0;i<10;i++){
-            int at=i*5;
-            if(reserves && i>=4){
-                for(int k=0;k<5;k++)growthCells[at+k].text="";
-                continue;
-            }
-            int slot=reserves?10+i:i;
-            var a=before.players[slot];
-            var p=after.players[slot];
-            bool max=p.Invested+p.points>=rules.maxPoints;
-            bool up=p.level>a.level;
-            string role=reserves?(i>=2?"구원":"야수"):i==9?"투수":$"{i+1}번";
-            growthCells[at].text=$"{role}   {p.name}";
-            growthCells[at+1].text=p.appearances==a.appearances ? "출전 기록 없음" :
+        var before = starters;
+        var after = final;
+        bool used = false;
+        for (int i = 10; i < 14; i++)
+            used |= after.players[i].appearances > before.players[i].appearances;
+        reservePage.gameObject.SetActive(reserves || used);
+        pageLabel.text = reserves ? "선발 선수" : "교체 선수";
+        growthTitle.text = sampleData ? "선수 성장    /    테스트  ·  저장 안 됨" :
+            !hasDetails ? "선수 성장    /    현재 성장 상태" :
+            reserves ? "경기 결과    /    교체 선수 성장" : "경기 결과    /    선수 성장";
+        int count = reserves ? 4 : 10;
+        bool gained = false;
+        for (int i = 0; i < 10; i++)
+        {
+            int at = i * 5;
+            growthCells[at].transform.parent.gameObject.SetActive(i < count);
+            if (i >= count) continue;
+            int slot = reserves ? 10 + i : i;
+            var a = before.players[slot];
+            var p = after.players[slot];
+            string role = reserves ? (i >= 2 ? "구원" : "야수") : i == 9 ? "투수" : $"{i+1}번";
+            growthCells[at].text = $"{role}   {p.name}";
+            growthCells[at+1].text = !hasDetails ? "경기별 성장 미지원" :
+                p.appearances == a.appearances ? "출전 기록 없음" :
                 TeamLineup.Pitcher(slot) ? $"{p.outs-a.outs}아웃   {p.strikeouts-a.strikeouts}탈삼진   {p.hits-a.hits}피안타" :
                 $"{p.atBats-a.atBats}타수   {p.hits-a.hits}안타   {p.homers-a.homers}홈런   {p.walks-a.walks}볼넷";
-            growthCells[at+2].text=$"+{a.ExperienceTo(p,rules)} EXP";
-            string progress=max?"MAX":$"{p.xp}/{rules.xpPerLevel}";
-            growthCells[at+3].text=up?$"Lv.{a.level} → {p.level}   {progress}":$"Lv.{p.level}   {progress}";
-            growthCells[at+4].text=up?$"+{p.points-a.points} P":max?"MAX":"—";
-            growthCells[at+3].color=up?new Color32(255,201,75,255):Color.white;
+            int xp = a.ExperienceTo(p, rules);
+            gained |= xp > 0;
+            growthCells[at+2].text = hasDetails ? $"+{xp} EXP" : "—";
         }
-        reservePage.onClick.RemoveListener(ToggleReserves);
-        reservePage.onClick.AddListener(ToggleReserves);
-        if(reserves)growthTitle.text="경기 결과    /    교체 선수 성장";
-        closeGrowth.onClick.RemoveListener(CloseGrowth);
-        closeGrowth.onClick.AddListener(CloseGrowth);
-        growthPanel.SetActive(true);
-        growthPanel.transform.SetAsLastSibling();
+        int page = reserves ? 1 : 0;
+        Array.Clear(lastLevel, 0, lastLevel.Length);
+        if (played[page] || !gained) DrawProgress(count, 1f);
+        else animationRun = StartCoroutine(AnimateProgress(count));
+        played[page] = true;
     }
-    private void ToggleReserves()=>RenderGrowth(starters,final,sampleData,!reserves);
-    private void CloseGrowth()=>growthPanel.SetActive(false);
+
+    private System.Collections.IEnumerator AnimateProgress(int count)
+    {
+        float duration = Mathf.Max(.1f, growthSeconds);
+        for (float elapsed = 0; elapsed < duration; elapsed += Time.unscaledDeltaTime)
+        {
+            DrawProgress(count, Mathf.SmoothStep(0f, 1f, elapsed / duration));
+            yield return null;
+        }
+        DrawProgress(count, 1f);
+        animationRun = null;
+    }
+
+    private void DrawProgress(int count, float progress)
+    {
+        int limit = rules.xpPerLevel;
+        for (int i = 0; i < count; i++)
+        {
+            int slot = reserves ? 10 + i : i;
+            var a = starters.players[slot];
+            var p = final.players[slot];
+            int ups = p.level - a.level;
+            int level = p.level;
+            float xp = p.xp;
+            // Reserve a short full-bar hold at each level boundary, including a final 0 XP.
+            if (progress < 1f)
+            {
+                float step = progress * (ups + 1);
+                int stage = Mathf.FloorToInt(step);
+                level = a.level + stage;
+                xp = Mathf.Lerp(stage == 0 ? a.xp : 0, stage == ups ? p.xp : limit,
+                    (step - stage) / (stage == ups ? 1f : .82f));
+            }
+            bool max = level == p.level && p.AtGrowthCap(rules);
+            experienceFills[i].anchorMax = new Vector2(max ? 1f : Mathf.Clamp01(xp / limit), 1f);
+            var label = growthCells[i * 5 + 3];
+            int shown = Mathf.FloorToInt(xp);
+            if (progress >= 1f || shown != lastXp[i] || level != lastLevel[i])
+            {
+                string value = max ? "MAX" : $"{shown}/{limit}";
+                label.text = level > a.level ? $"Lv.{a.level} → {level}   {value}" : $"Lv.{level}   {value}";
+                label.color = level > a.level ? new Color32(255,201,75,255) : Color.white;
+                lastLevel[i] = level;
+                lastXp[i] = shown;
+            }
+        }
+    }
+    private readonly int[] lastXp = new int[10], lastLevel = new int[10];
 
 	[Header("Player records")]
     public GameObject recordPanel;
     public Button openRecords, closeRecords, recordToggle;
     public Text recordTitle, recordToggleLabel;
     public Text[] recordCells;
-    private bool bench;
+
 
     private void Records(bool substitutes)
     {
         if (starters == null || final == null) return;
-        bench = substitutes;
+        bool bench = substitutes;
+        recordToggle.gameObject.SetActive(hasDetails);
         recordTitle.text = bench ? "교체 선수 기록" : "선발 선수 기록";
         recordToggleLabel.text = bench ? "선발 선수" : "교체 선수";
+        if (!hasDetails) recordTitle.text = "선수 기록    /    이번 경기 기록 미제공";
         for(int row=0;row<10;row++)
         {
             int slot = bench ? row+10 : row;
             int at = row*6;
             for(int col=0;col<6;col++)recordCells[at+col].text="";
-            if(slot>=14)continue;
+            if(!hasDetails || slot>=14)continue;
             var a=starters.players[slot];
             var b=final.players[slot];
             bool pitcher=TeamLineup.Pitcher(slot);
@@ -158,7 +232,7 @@ public sealed class MatchResultPanel : MonoBehaviour
             recordCells[at+4].text=(b.walks-a.walks).ToString();
             recordCells[at+5].text=(b.strikeouts-a.strikeouts)+(pitcher?" 탈삼진":"");
         }
-        recordPanel.SetActive(true);
+
     }
 
     private void LayoutInnings(GameState state)
@@ -187,9 +261,9 @@ public sealed class MatchResultPanel : MonoBehaviour
 	{
 		lobby.onClick.AddListener(ReturnToLobby);
         openGrowth.onClick.AddListener(ShowGrowth);
-        openRecords.onClick.AddListener(()=>Records(false));
-        closeRecords.onClick.AddListener(()=>recordPanel.SetActive(false));
-        recordToggle.onClick.AddListener(()=>Records(!bench));
+        openRecords.onClick.AddListener(ToggleRecords);
+        reservePage.onClick.AddListener(ToggleReserves);
+        recordToggle.onClick.AddListener(ToggleReserves);
 	}
 
 	internal void Show(GameState state, PlayResultPresentation presentation, Action onPreviewClosed = null)
@@ -205,11 +279,13 @@ public sealed class MatchResultPanel : MonoBehaviour
                 starters=game && GameModeSelection.IsSingleMatch && gameObject.scene.name=="GameScene" ? game.GrowthBefore : null;
                 final=starters!=null ? game.GrowthAfter : null;
             }
-            bool details=starters!=null && final!=null;
-            openGrowth.gameObject.SetActive(details);
-            openRecords.gameObject.SetActive(details);
-            lobby.GetComponent<RectTransform>().anchoredPosition=new Vector2(details?-468:0,-379);
-            lobbyLabel.text=closePreview==null?"로비로":"닫기";
+            rules = GrowthRules.Current;
+            hasDetails = starters != null && final != null;
+            if (!hasDetails) starters = final = TeamLineup.Load();
+            played[0] = played[1] = false;
+            resultCard.SetActive(true);
+            growthPanel.SetActive(false);
+            lobbyLabel.text = closePreview == null ? "로비로" : "닫기";
             recordPanel.SetActive(false);
             LayoutInnings(state);
 			if (closePreview == null)
@@ -302,6 +378,7 @@ public sealed class MatchResultPanel : MonoBehaviour
 	{
 		if (closePreview != null)
 		{
+            growthPanel.SetActive(false);
 			Action action = closePreview;
 			closePreview = null;
 			base.gameObject.SetActive(value: false);
@@ -312,8 +389,7 @@ public sealed class MatchResultPanel : MonoBehaviour
 		{
 			NetworkGameSession.Instance.LeaveCompletedMatch();
 		}
-		string scene = (Application.CanStreamedLevelBeLoaded("LobbyScene") ? "LobbyScene" : "TitleScene");
-		Managers.Loading.TryLoad(scene);
+		Managers.Loading.TryLoad("LobbyScene");
 	}
 }
 

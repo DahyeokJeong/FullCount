@@ -5,7 +5,7 @@ namespace FullCount
 {
     public static class TutorialSession
     {
-        const string Key = "FullCount.Tutorial.v1";
+        static string Key => AccountSave.Key("FullCount.Tutorial.v1");
         internal static GameStateManager Match { get; private set; }
         internal static TutorialView View;
         internal static bool Active => Match != null;
@@ -40,6 +40,9 @@ namespace FullCount
         internal static TeamLineup Roster()
         {
             var team = TeamLineup.FromJson("");
+            // Tutorial events assume no passive bonuses outside the two lessons.
+            foreach (var player in team.players)
+                for (int k = 0; k < 4; k++) player.stats[k] = 40;
             team.players[3].stats[1] = 60;
             team.players[13].stats[2] = 60;
             return team;
@@ -49,6 +52,7 @@ namespace FullCount
         {
             PlayerPrefs.SetInt(Key, skipped ? 2 : 1);
             PlayerPrefs.Save();
+            AccountSave.Changed();
         }
 
         static void Unload(Scene scene)

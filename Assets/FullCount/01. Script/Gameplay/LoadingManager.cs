@@ -88,7 +88,6 @@ public sealed class LoadingManager : MonoBehaviour
 				{
 					yield return null;
 				}
-				yield return new WaitForSecondsRealtime(3f);
 				readyToActivate = true;
 				yield return null;
 				destinationLoad.allowSceneActivation = true;

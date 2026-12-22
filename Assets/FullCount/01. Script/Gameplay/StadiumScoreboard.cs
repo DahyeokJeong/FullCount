@@ -93,7 +93,12 @@ public sealed class StadiumScoreboard : MonoBehaviour
 
 	private void Start()
 	{
-		if (!NetworkGameSession.IsActive && (GameModeSelection.IsSingleMatch || gameObject.scene.name == "LobbyScene"))
+        if (NetworkGameSession.IsActive && gameObject.scene.name == "GameScene")
+        {
+            DrawRoster(true, null);
+            DrawRoster(false, null);
+        }
+		else if (!NetworkGameSession.IsActive && (GameModeSelection.IsSingleMatch || gameObject.scene.name == "LobbyScene"))
 			if (!TutorialSession.Active) ShowLineup(TeamLineup.Load());
 	}
 
@@ -114,7 +119,12 @@ public sealed class StadiumScoreboard : MonoBehaviour
 
 	public void ShowLineup(TeamLineup team)
 	{
-		var markers = TutorialSession.Active ? awayBatterMarkers : homeBatterMarkers;
+        DrawRoster(!TutorialSession.Active, team);
+    }
+
+    private void DrawRoster(bool home, TeamLineup team)
+    {
+		var markers = home ? homeBatterMarkers : awayBatterMarkers;
 		if (markers == null || markers.Length < 9 || !markers[0]) return;
 		var root = markers[0].transform.parent.parent;
 		for (int i = 0; i < 10; i++)
@@ -125,7 +135,7 @@ public sealed class StadiumScoreboard : MonoBehaviour
 			label.resizeTextForBestFit = true;
 			label.resizeTextMinSize = 10;
 			label.resizeTextMaxSize = 28;
-			label.text = team.players[i].name;
+			label.text = team == null ? NetworkGameSession.Instance.MatchPlayer(home,i) : team.players[i].name;
 		}
 	}
 

@@ -67,7 +67,7 @@ namespace FullCount
         {
             var blocker = new GameObject("Confirmation_Input_Block",typeof(RectTransform),typeof(Image));
             modal = blocker.GetComponent<Image>();
-            modal.color = new Color(0,.03f,.09f,.6f);
+            modal.color = new Color(0,.03f,.09f,0f);
             var bounds = modal.rectTransform;
             bounds.SetParent(transform,false);
             bounds.SetAsFirstSibling();

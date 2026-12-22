@@ -30,21 +30,25 @@ public sealed class SweetSpotImpactEffect : MonoBehaviour
 	[SerializeField]
 	private CinemachineImpulseSource impactImpulse;
 
+	[SerializeField, Range(0f, 6f)]
+	private float sweetSpotShake = 3.2f;
+	private float reboundAt;
+
 	[SerializeField]
 	[Range(0.1f, 1f)]
 	private float slowScale = 0.2f;
 
 	[SerializeField]
 	[Min(0.1f)]
-	private float duration = 0.42f;
+	private float duration = 0.85f;
 
 	[SerializeField]
 	[Min(0.1f)]
-	private float sweetSpotDuration = 1.25f;
+	private float sweetSpotDuration = 2.5f;
 
 	[SerializeField]
 	[Min(0.1f)]
-	private float strongHitDuration = 2.25f;
+	private float strongHitDuration = 3.5f;
 
 	[SerializeField]
 	[Range(0.01f, 1f)]
@@ -192,12 +196,13 @@ public sealed class SweetSpotImpactEffect : MonoBehaviour
 		elapsed = 0f;
 		playing = true;
 		director.BeginSweetSpotShot();
+		reboundAt = kind == ImpactGrade.SweetSpot ? Time.unscaledTime + .085f : 0f;
 		if (impactImpulse != null)
 		{
 			CinemachineImpulseManager.Instance.IgnoreTimeScale = true;
 			impactImpulse.GenerateImpulseAtPositionWithVelocity(center, impactImpulse.DefaultVelocity * kind switch
 			{
-				ImpactGrade.SweetSpot => 0.7f, 
+				ImpactGrade.SweetSpot => sweetSpotShake, 
 				ImpactGrade.Strong => 1.4f, 
 				_ => 0.35f, 
 			});
@@ -233,6 +238,14 @@ public sealed class SweetSpotImpactEffect : MonoBehaviour
 	private void Update()
 	{
 		if (PauseMenuUI.IsPaused) return;
+		if (playing && reboundAt > 0f && Time.unscaledTime >= reboundAt)
+		{
+			// Keep the rebound short even during slow motion. Skip it after a pause.
+			if (impactImpulse && Time.unscaledTime - reboundAt < .08f)
+				impactImpulse.GenerateImpulseAtPositionWithVelocity(center,
+					impactImpulse.DefaultVelocity * (-.42f * sweetSpotShake));
+			reboundAt = 0f;
+		}
 		if (playing && frozen)
 		{
 			elapsed += Time.unscaledDeltaTime;

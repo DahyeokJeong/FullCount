@@ -107,11 +107,17 @@ public sealed class LanLobbyUI : MonoBehaviour
 		if (lobby != null)
 		{
 			string text = address.text.Replace("\u200b", "").Trim();
-			if (!RoomConnectionCode.TryNormalizeShortCode(text, out var code))
+			if (NetworkConnectionController.DirectOnly && RoomConnectionCode.TryNormalizeShortCode(text, out _))
+			{
+				status.text = NetworkConnectionController.DirectHint;
+				return;
+			}
+            string code=text.ToUpperInvariant();
+			if (!InternetTransport.IsCode(code) && !RoomConnectionCode.TryNormalizeShortCode(text, out code))
 			{
 				if (!RoomConnectionCode.TryDecode(text, out var text2, out var _) && !NetworkConnectionController.TryParseHostAddress(text, out text2))
 				{
-					status.text = (text.StartsWith("FC-", StringComparison.OrdinalIgnoreCase) ? "주소 코드가 잘렸거나 틀렸어요. 복사 버튼으로 다시 붙여넣어 주세요." : "4글자 방 코드, FC- 주소 코드 또는 방장 PC의 IPv4 주소를 입력하세요.");
+					status.text = text.StartsWith("FC-", StringComparison.OrdinalIgnoreCase) ? "주소 코드를 다시 복사해 주세요." : NetworkConnectionController.DirectHint;
 					return;
 				}
 				code = text;
@@ -174,7 +180,7 @@ public sealed class LanLobbyUI : MonoBehaviour
 	{
 		if (lobby != null)
 		{
-			status.text = "방 코드, FC- 주소 코드 또는 방장 PC의 IPv4 주소를 입력하세요.";
+            status.text = "인터넷 초대 코드 8자리 또는 같은 Wi-Fi의 방장 IP를 입력하세요.";
 		}
 		else
 		{
@@ -205,7 +211,7 @@ public sealed class LanLobbyUI : MonoBehaviour
 			}
 			else
 			{
-				status.text = (connection.IsConnected ? "CONNECTED - LOADING MATCH..." : ((connection.Status == NetworkConnectionStatus.Connecting) ? "방에 연결하는 중…" : "호스트에게 받은 방 코드 또는 주소 코드를 입력하세요.\n같은 내부 네트워크에서 접속합니다."));
+				status.text = connection.Status == NetworkConnectionStatus.Connecting ? "방에 연결하는 중…" : "인터넷 초대 코드 또는 같은 Wi-Fi의 방장 주소를 입력하세요.";
 			}
 		}
 	}

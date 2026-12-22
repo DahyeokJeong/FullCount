@@ -24,7 +24,15 @@ namespace FullCount
 
         public void RefreshTeam()
         {
-            if(hero)hero.sharedMaterial=Portraits.Red?redUniform:navyUniform;
+            if (hero)
+            {
+                byte uniform = Portraits.Uniform;
+                hero.sharedMaterial = uniform == 1 ? redUniform : navyUniform;
+                var block = new MaterialPropertyBlock();
+                hero.GetPropertyBlock(block);
+                Portraits.Tint(block, uniform);
+                hero.SetPropertyBlock(block);
+            }
             var roster = TeamLineup.Load().players;
             var rep = roster.First(p=>p.representative);
             teamName.text = string.IsNullOrEmpty(PlayerProfile.DisplayName) ? "FULL COUNT" : PlayerProfile.DisplayName;
@@ -55,10 +63,17 @@ namespace FullCount
         {
             if (!Load("GameScene")) return;
             GameModeSelection.Current = GameMode.Single;
-            Managers.GameState.NewGame(7,9,useMultiplayerEndRules:false,allowExtraInnings:false);
+            Managers.GameState.NewGame(9, 9,useMultiplayerEndRules:false,allowExtraInnings:false);
         }
 
-        public void ExitLobby() => Load("TitleScene");
+        public void ExitLobby()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
         public void CreateRoom() => TryJoinRoom(null);
         public void OpenRoomCode()
         {

@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 namespace FullCount {
 
-public sealed class TitleMenuController : MonoBehaviour
+public sealed partial class TitleMenuController : MonoBehaviour
 {
 	[Serializable]
 	private sealed class StartupManifest
@@ -53,18 +53,36 @@ public sealed class TitleMenuController : MonoBehaviour
 	[SerializeField]
 	private string updateManifestUrl;
 
-	public Button navyButton,redButton;
-    public Text colorLabel;
-    public Image previewBatter,previewPitcher;
-    private bool red;
-    private void PreviewUniform(bool value)
+    [SerializeField] Button[] uniformButtons;
+    ClubButtonFace[] uniformFaces;
+    public Image previewBatter, previewPitcher;
+    byte uniform;
+
+    void PreviewUniform(byte value)
     {
-        red=value;
-        Portraits.Set(previewBatter,false,red);
-        Portraits.Set(previewPitcher,true,red);
-        navyButton.interactable=red;
-        redButton.interactable=!red;
-        if (colorLabel) colorLabel.text = value ? "유니폼   /   레드" : "유니폼   /   네이비";
+        uniform = Portraits.Valid(value);
+        Portraits.Set(previewBatter, false, uniform);
+        Portraits.Set(previewPitcher, true, uniform);
+        for (int i = 0; i < uniformFaces.Length; i++)
+            uniformFaces[i].SelectSwatch(i == uniform);
+    }
+
+    bool BindUniforms()
+    {
+        if (uniformButtons == null || uniformButtons.Length != Portraits.Palette.Length ||
+            !previewBatter || !previewPitcher) return false;
+        uniformFaces = new ClubButtonFace[uniformButtons.Length];
+        for (int i = 0; i < uniformButtons.Length; i++)
+        {
+            var button = uniformButtons[i];
+            if (!button || !(button.targetGraphic is ClubButtonFace face)) return false;
+            uniformFaces[i] = face;
+            face.color = Portraits.Palette[i];
+            byte index = (byte)i;
+            button.onClick.AddListener(() => PreviewUniform(index));
+        }
+        PreviewUniform(Portraits.Uniform);
+        return true;
     }
     private bool initialized;
 
@@ -83,13 +101,22 @@ public sealed class TitleMenuController : MonoBehaviour
 			signedIn = true;
 			yield break;
 		}
-		if(navyButton && redButton){
-            navyButton.onClick.AddListener(()=>PreviewUniform(false));
-            redButton.onClick.AddListener(()=>PreviewUniform(true));
-            PreviewUniform(Portraits.Red);
-        }
         enterButton.interactable = false;
+        if (!BindUniforms())
+        {
+            enterLabel.text = "타이틀 화면을 다시 열어 주세요";
+            Debug.LogError("[FullCount] 유니폼 선택 UI 연결 누락 · Play를 중지하고 TitleScene을 다시 열어 주세요.");
+            yield break;
+        }
 		confirmName.interactable = false;
+		if (!BindAccount())
+		{
+			startupProgress.SetActive(false);
+			enterLabel.text = "계정 화면을 불러오지 못했습니다";
+			Debug.LogError("[FullCount] TitleScene 계정 UI 누락. Play를 중지하고 저장된 TitleScene을 다시 열어 주세요.", this);
+			yield break;
+		}
+		BindDeviceDebug();
 		enterButton.onClick.AddListener(HandleStartClick);
 		confirmName.onClick.AddListener(RegisterName);
 		nameInput.onValueChanged.AddListener(UpdateNameFeedback);
@@ -103,15 +130,7 @@ public sealed class TitleMenuController : MonoBehaviour
 		if (initialized)
 		{
 			if (signedIn || Managers.Loading.IsLoading) return;
-			signedIn = true;
-			enterButton.gameObject.SetActive(false);
-			if (PlayerProfile.DisplayName.Length != 0)
-			{
-				TeamLineup.EnsureLocalRoster();
-				EnterLobby();
-				return;
-			}
-			ShowTeamCreation();
+			RunAccount(ActionType.Resume);
 		}
 		else if (retryStartup)
 		{
@@ -205,6 +224,7 @@ public sealed class TitleMenuController : MonoBehaviour
 		}
 		SetProgress(1f);
 		yield return null;
+		while (busy) yield return null;
 		startupProgress.SetActive(value: false);
 		enterLabel.text = "TOUCH TO START";
 		readyAt = Time.unscaledTime;
@@ -239,11 +259,15 @@ public sealed class TitleMenuController : MonoBehaviour
 
 	private void Update()
 	{
+		UpdateOtp();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+		UpdateDeviceDebug();
+#endif
 		if (titleLogo != null)
 		{
 			titleLogo.localScale = logoScale * (1f + 0.025f * Mathf.Sin(Time.unscaledTime * 2f));
 		}
-		if (initialized && !signedIn)
+		if (initialized && !signedIn && !busy)
 		{
 			Color color = enterLabel.color;
 			color.a = ((Mathf.Repeat(Time.unscaledTime - readyAt, 1.35f) < 0.95f) ? 1f : 0.18f);
@@ -273,14 +297,14 @@ public sealed class TitleMenuController : MonoBehaviour
 		if (!(nameFeedback == null))
 		{
 			nameFeedback.text = valid ? "팀명과 유니폼을 확인해 주세요" :
-				string.IsNullOrWhiteSpace(value) ? "팀명은 1~8자로 입력해 주세요" : "문자와 숫자, 공백만 사용할 수 있어요";
+				string.IsNullOrWhiteSpace(value) ? "팀명은 1~8자로 입력해 주세요" : "사용할 수 없는 팀명입니다. 다른 이름을 입력하세요.";
 		}
 	}
 
 	private void RegisterName()
 	{
 		if (!signedIn || !namePanel.activeSelf || Managers.Loading.IsLoading ||
-			!PlayerProfile.CreateTeam(nameInput.text, red)) return;
+			!PlayerProfile.CreateTeam(nameInput.text, uniform)) return;
 		confirmName.interactable = false;
 		namePanel.SetActive(false);
 		TutorialSession.TeamCreated();
@@ -292,7 +316,7 @@ public sealed class TitleMenuController : MonoBehaviour
 		if (signedIn && !Managers.Loading.IsLoading)
 		{
 			GameModeSelection.Current = GameMode.Single;
-			Managers.GameState.NewGame(7, 9, useMultiplayerEndRules: false, allowExtraInnings: false);
+			Managers.GameState.NewGame(9, 9, useMultiplayerEndRules: false, allowExtraInnings: false);
 			Managers.Loading.TryLoad((Application.isEditor && Application.CanStreamedLevelBeLoaded("TestScene")) ? "TestScene" : "GameScene");
 		}
 	}

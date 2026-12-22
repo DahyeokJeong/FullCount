@@ -198,7 +198,7 @@ namespace FullCount
                 var p=i==0?a:b;
                 names[i].text=p==null?"후보 없음":p.name+"   Lv."+p.level;
                 portraits[i].gameObject.SetActive(p!=null);
-                if(p!=null)Portraits.Set(portraits[i],pitcher,Portraits.Red);
+                if(p!=null)Portraits.Set(portraits[i],pitcher,Portraits.Uniform);
             }
             for(int k=0;k<4;k++){
                 stats[k].text=(pitcher?TeamLineup.Pitching:TeamLineup.Hitting)[k];

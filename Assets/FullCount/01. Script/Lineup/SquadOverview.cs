@@ -85,7 +85,6 @@ namespace FullCount
         public Text[] attributeNames, amounts;
         public Image[] bars;
         public Button train;
-        public Image portrait;
         TeamLineup team;
         int index;
         GrowthRules rules;
@@ -111,12 +110,11 @@ namespace FullCount
             pitchers.Draw(team.players,index);
             var p=team.players[index];
             bool pitcher=TeamLineup.Pitcher(index);
-            Portraits.Set(portrait,pitcher,Portraits.Red);
             playerName.text=$"#{p.number:00}   {p.name}";
             role.text=index>=10 ? pitcher ? "후보 투수" : "후보 타자" :
                 pitcher ? "선발 투수" : $"{index+1}번   /   {TeamLineup.Positions[p.position]}";
             points.text=$"보유 포인트   {p.points} P";
-            progress.text=$"Lv. {p.level}     "+(p.points+p.Invested>=rules.maxPoints ? "MAX" : $"EXP   {p.xp} / {rules.xpPerLevel}");
+            progress.text=$"Lv. {p.level}     "+(p.AtGrowthCap(rules) ? "MAX" : $"EXP   {p.xp} / {rules.xpPerLevel}");
             for(int i=0;i<4;i++)
             {
                 attributeNames[i].text=(pitcher ? TeamLineup.Pitching : TeamLineup.Hitting)[i];

@@ -34,7 +34,7 @@ public sealed class MatchRecordStore
 		public bool mercyRule;
 	}
 
-	public string DirectoryPath => Path.Combine(Application.persistentDataPath, "MatchRecords");
+	public string DirectoryPath => Path.Combine(Application.persistentDataPath, AccountSave.RecordFolder);
 
 	public void SaveCompleted(Guid matchId, GameState state, GameMode mode)
 	{

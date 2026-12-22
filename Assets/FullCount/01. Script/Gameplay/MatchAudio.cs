@@ -49,7 +49,7 @@ namespace FullCount
                 foreach (var button in root.GetComponentsInChildren<Button>(true))
                 {
                     if (button.GetComponent<PitchButtonInput>() || button.GetComponent<PitchAimButton>() ||
-                        button.name == "SwingBTN") continue;
+                        button.name == "SwingBTN" || button.name == "Fork_BTN") continue;
                     button.onClick.AddListener(Click);
                 }
                 if (!player) player = root.GetComponentInChildren<PlayerController>(true);
@@ -98,6 +98,8 @@ namespace FullCount
             if (voices && sound && GameSettingsPanel.EffectsVolume > 0)
                 voices.TryPlay(sound, Vector3.zero, gain);
         }
+
+        internal static void ForkPress() { if (current) current.Click(); }
 
         void Click()
         {

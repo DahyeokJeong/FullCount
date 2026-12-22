@@ -12,10 +12,10 @@ namespace FullCount
             public Image portrait, accent;
             public Text role, player, record, skills;
             [NonSerialized] public Vector2 rest;
-            public void Fill(bool red,bool pitcher,string title,string name,string line,bool gold=false)
+            public void Fill(byte uniform,bool pitcher,string title,string name,string line,bool gold=false)
             {
-                Portraits.Set(portrait,pitcher,red);
-                accent.color=red?new Color32(237,57,67,255):new Color32(0,151,255,255);
+                Portraits.Set(portrait,pitcher,uniform);
+                accent.color=uniform==0 ? new Color32(0,151,255,255) : Portraits.Palette[uniform];
                 role.text=title;
                 player.text=name;
                 record.text=line;
@@ -136,8 +136,7 @@ namespace FullCount
         string NameOf(bool home,int slot,TeamLineup team)
         {
             if(NetworkGameSession.IsActive){
-                if(NetworkGameSession.Instance.LocalIsHomeAtMatch==home)return team.players[slot].name;
-                return PlayerProfile.MatchName(home)+(slot==9?" 투수":$" {slot+1}번");
+                return NetworkGameSession.Instance.MatchPlayer(home,slot);
             }
             if(TutorialSession.Active)return home ? "COM"+(slot+1) : team.players[slot].name;
             if(home)return team.players[slot].name;
@@ -148,7 +147,7 @@ namespace FullCount
         {
             var line=match==Managers.GameState.MatchId?lines[(away?9:0)+order]:default;
             string text=line.trips==0?"첫 타석":$"{line.atBats}타수 "+(line.homers>0?$"{line.homers}홈런":$"{line.hits}안타");
-            card.Fill(Portraits.IsRed(!away),false,compact?$"{order+1}번":$"{(away?"AWAY":"HOME")}   {order+1}번 타자",
+            card.Fill(Portraits.Team(!away),false,compact?$"{order+1}번":$"{(away?"AWAY":"HOME")}   {order+1}번 타자",
                 NameOf(!away,order,team),text,line.homers>0);
         }
         internal void Plate(bool show,byte[] packet,bool? demoAway=null)
@@ -177,7 +176,7 @@ namespace FullCount
                 hits -= flow.Stamina.ComputerHitsAtChange;
             }
             string role = (away ? "HOME" : "AWAY") + (bullpen ? "   구원 투수" : "   선발 투수");
-            pitcher.Fill(Portraits.IsRed(away),true,role,NameOf(away,9,team),
+            pitcher.Fill(Portraits.Team(away),true,role,NameOf(away,9,team),
                 $"{outs/3}.{outs%3}이닝   {hits}피안타");
             hitter.skills.text=$"컨택 {packet[0]}    파워 {packet[1]}    주루 {packet[2]}";
             pitcher.skills.text=$"구속 {packet[5]}    구위 {packet[6]}    제구 {packet[7]}";

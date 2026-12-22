@@ -75,6 +75,14 @@ public sealed class PlayResultDisplay : MonoBehaviour
 
 	private const float PitchReviewExtraSeconds = 2f;
 
+	internal static float ResultHoldSeconds(PlayResult? result, float display, float minimum, bool rear)
+	{
+		float rearHold = rear ? 2f : 0f;
+		if (PitchResultHud.IsPitchCall(result))
+			return Mathf.Max(minimum, (display + PitchReviewExtraSeconds + rearHold) * .5f);
+		return Mathf.Max(minimum, display + rearHold);
+	}
+
 	private float settleTime;
 
 	private float shownAt;
@@ -807,7 +815,7 @@ public sealed class PlayResultDisplay : MonoBehaviour
 				}
 				return;
 			}
-			float num = (PitchResultHud.IsPitchCall(flow.LastResult) ? 2f : 0f);
+			float num = PitchResultHud.IsPitchCall(flow.LastResult) ? PitchReviewExtraSeconds : 0f;
 			float num2 = Time.time - shownAt;
 			GameState state = Managers.GameState.State;
 			if (state.IsFinished)
@@ -818,7 +826,7 @@ public sealed class PlayResultDisplay : MonoBehaviour
 				{
 					if (matchResult == null)
 					{
-						GetComponent<GameModeController>().ReturnToTitle();
+						GetComponent<GameModeController>().ReturnToLobby();
 					}
 					else
 					{
@@ -839,7 +847,7 @@ public sealed class PlayResultDisplay : MonoBehaviour
 						AdvancePlay(halfInning: true);
 					}
 				}
-				else if ((!ball.HoldRearPitchResult || !(num2 < displaySeconds + num + 2f)) && !(num2 < Mathf.Max(displaySeconds, presentation?.MinimumDuration ?? 0f) + num))
+				else if (num2 >= ResultHoldSeconds(flow.LastResult, displaySeconds, presentation?.MinimumDuration ?? 0f, ball.HoldRearPitchResult))
 				{
 					if (game != null && game.IsHalfInningChangePending)
 					{

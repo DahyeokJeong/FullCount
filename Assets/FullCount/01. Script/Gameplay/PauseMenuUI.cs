@@ -189,7 +189,7 @@ public sealed class PauseMenuUI : MonoBehaviour
 		}
 		if (confirmForfeit != null)
 		{
-			confirmForfeit.onClick.AddListener(Title);
+			confirmForfeit.onClick.AddListener(ConfirmForfeit);
 		}
 		if (quit != null)
 		{
@@ -216,7 +216,7 @@ public sealed class PauseMenuUI : MonoBehaviour
 		}
 		if (confirmForfeit != null)
 		{
-			confirmForfeit.onClick.RemoveListener(Title);
+			confirmForfeit.onClick.RemoveListener(ConfirmForfeit);
 		}
 		if (quit != null)
 		{
@@ -370,11 +370,11 @@ public sealed class PauseMenuUI : MonoBehaviour
 		}
 	}
 
-	private void Title()
+	private void ConfirmForfeit()
 	{
 		if (!IsPaused || Managers.Loading.IsLoading) return;
 		CloseMenu();
-		mode.ReturnToTitle();
+		mode.ReturnToLobby();
 	}
 
 	private void RequestForfeit()
@@ -386,7 +386,7 @@ public sealed class PauseMenuUI : MonoBehaviour
 		}
 		else
 		{
-			Title();
+			ConfirmForfeit();
 		}
 	}
 

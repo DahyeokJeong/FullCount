@@ -22,7 +22,7 @@ namespace FullCount
                     if(value<40 || value>80)return false;
                     spent+=value-40;
                 }
-                if(spent>GrowthRules.Current.maxPoints)return false;
+                if(spent>LineupPlayer.StarterPoints+GrowthRules.Current.maxPoints)return false;
             }
             return true;
         }

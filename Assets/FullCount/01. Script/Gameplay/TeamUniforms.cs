@@ -74,14 +74,21 @@ public sealed class TeamUniforms : MonoBehaviour
 
 	private static void Apply(Renderer[] renderers, Material home, Material away, bool useHome)
 	{
-		bool red=Portraits.IsRed(useHome);
-        bool white=useHome && red==Portraits.IsRed(false);
+        ApplyColors(renderers,home,away,useHome,Portraits.Team(useHome),Portraits.Team(false));
+    }
+
+    private static void ApplyColors(Renderer[] renderers, Material home, Material away, bool useHome,
+        byte uniform, byte awayColor)
+    {
+        bool red = uniform == 1;
+        bool white=useHome && uniform == awayColor;
         Material material=red?away:home;
         Material material2=red?home:away;
         var block=new MaterialPropertyBlock();
 		foreach (Renderer renderer in renderers)
 		{
 			renderer.GetPropertyBlock(block);
+            Portraits.Tint(block, uniform);
             block.SetFloat("_WhiteShirt",white?1f:0);
             renderer.SetPropertyBlock(block);
             Material[] sharedMaterials = renderer.sharedMaterials;

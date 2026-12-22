@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      allow get, create, update, delete: if request.auth != null
+                                 && request.auth.uid == uid
+                                 && (request.auth.token.get("email_verified", false) == true
+                                     || request.auth.token.firebase.sign_in_provider == "anonymous");
+    }
+  }
+}

@@ -84,9 +84,11 @@ public sealed class HitterUIController : MonoBehaviour
 		preview = player.GetComponent<PitchPreviewUI>();
 	}
 
+	private PressAction pressInput;
+
 	private void OnEnable()
 	{
-		swing.onClick.AddListener(Swing);
+		pressInput = PressAction.Bind(swing, Swing);
 		left.onClick.AddListener(Left);
 		right.onClick.AddListener(Right);
 		if (ready != null)
@@ -97,7 +99,7 @@ public sealed class HitterUIController : MonoBehaviour
 
 	private void OnDisable()
 	{
-		swing.onClick.RemoveListener(Swing);
+		if (pressInput) pressInput.Unbind();
 		left.onClick.RemoveListener(Left);
 		right.onClick.RemoveListener(Right);
 		if (ready != null)
@@ -168,7 +170,7 @@ public sealed class HitterUIController : MonoBehaviour
                 predictionArea.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,baseHeight*scale);
 			if (!Mathf.Approximately(predictionArea.rect.width, width))
 				predictionArea.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
-			predictionArea.anchoredPosition = centerPosition + Vector2.right * ((float)(preparation.PredictionIndex - 1) * LaneSpacing);
+			PositionPrediction(preparation.PredictionIndex);
 			bool flag3 = flow.IsReady || flow.IsPitchCommitted || flow.IsPitching;
 			predictionArea.gameObject.SetActive(flag3);
 			if (flag3 && (flow.IsReady || flow.IsPitchCommitted))
@@ -176,6 +178,21 @@ public sealed class HitterUIController : MonoBehaviour
 				Calibrate();
 			}
 		}
+	}
+
+	private void PositionPrediction(int index)
+	{
+		if (!predictionCanvas) predictionCanvas = predictionArea.GetComponentInParent<Canvas>(true);
+		var position = centerPosition;
+		// Keep vertical safe-area placement, but align the middle lane with the full viewport.
+		if (predictionCanvas && predictionArea.parent is RectTransform parent)
+		{
+			var root = (RectTransform)predictionCanvas.rootCanvas.transform;
+			var center = parent.InverseTransformPoint(root.TransformPoint(root.rect.center));
+			position.x = center.x - parent.rect.center.x;
+		}
+		position.x += (index - 1) * LaneSpacing;
+		predictionArea.anchoredPosition = position;
 	}
 
 	public void Calibrate()

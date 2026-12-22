@@ -50,16 +50,18 @@ public sealed class GameModeController : MonoBehaviour
 		}
 	}
 
-	public void ReturnToTitle()
+	public void ReturnToLobby()
 	{
 		if (NetworkGameSession.IsActive)
 		{
-			NetworkGameSession.Instance.Leave();
+			if (!NetworkGameSession.IsFinishedGameScene())
+			{
+				NetworkGameSession.Instance.Leave();
+				return;
+			}
+			NetworkGameSession.Instance.LeaveCompletedMatch();
 		}
-		else
-		{
-			Managers.Loading.TryLoad("TitleScene");
-		}
+		Managers.Loading.TryLoad("LobbyScene");
 	}
 }
 

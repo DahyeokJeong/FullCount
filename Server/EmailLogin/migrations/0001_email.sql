@@ -1,0 +1,12 @@
+CREATE TABLE IF NOT EXISTS challenges (
+  address TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL,
+  proof TEXT NOT NULL,
+  issued INTEGER NOT NULL,
+  remaining INTEGER NOT NULL CHECK (remaining BETWEEN 0 AND 5)
+);
+CREATE TABLE IF NOT EXISTS quotas (
+  bucket TEXT PRIMARY KEY,
+  used INTEGER NOT NULL,
+  expires INTEGER NOT NULL
+);

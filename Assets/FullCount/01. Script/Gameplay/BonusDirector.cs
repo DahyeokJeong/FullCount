@@ -15,7 +15,7 @@ namespace FullCount
         public Cue[] cues;
         public OutfieldNameplates plates;
         public Image batterPortrait,pitcherPortrait;
-        [Min(.1f)] public float stageSeconds=.4f;
+        [Min(.1f)] public float stageSeconds=1.5f;
         public float[] advanceChance={0,.1f,.25f,.5f};
         public float[] speedBoost={0,.1f,.2f,.35f};
         public float[] controlChance={.6f,.7f,.85f,1f};
@@ -23,7 +23,7 @@ namespace FullCount
         public float exhaustedSpeed=-.10f, exhaustedControl=.40f;
         private PitchStamina stamina;
         public float lift=.55f;
-        [Min(.1f)] public float perfectSeconds=.8f;
+        [Min(.1f)] public float perfectSeconds=2f;
         private float AttackSeconds => TutorialSession.First && !IsDemo ? Mathf.Max(1.35f, stageSeconds) : stageSeconds;
         internal float StageDuration => phase == 2 ? perfectSeconds : phase == 0 ? AttackSeconds : stageSeconds;
         internal byte[] Packet {get;private set;}
@@ -39,6 +39,7 @@ namespace FullCount
         private void OnEnable() => GetComponent<PlayerController>().PlayReset += ResetPerfect;
         private void OnDisable()
         {
+            if(reels!=null)foreach(var reel in reels)reel?.HideBonus();
             if (TryGetComponent<PlayerController>(out var flow)) flow.PlayReset -= ResetPerfect;
         }
         private float started;
@@ -46,7 +47,6 @@ namespace FullCount
         private readonly float[] since=new float[9];
         private readonly bool[] active=new bool[9];
         private OutfieldNameplates.Reel[] reels;
-        private int cueRow;
         private static readonly int[] PitcherCues={4,5,7};
         private int nextPitcherCue=PitcherCues.Length;
         private float nextCueTime;
@@ -73,8 +73,8 @@ namespace FullCount
             }
             if(visible){
                 bool top=Managers.GameState.State.IsTop;
-                Portraits.Set(batterPortrait,false,Portraits.IsRed(!top));
-                Portraits.Set(pitcherPortrait,true,Portraits.IsRed(top));
+                Portraits.Set(batterPortrait,false,Portraits.Team(!top));
+                Portraits.Set(pitcherPortrait,true,Portraits.Team(top));
             }
             batterPortrait.gameObject.SetActive(visible);
             pitcherPortrait.gameObject.SetActive(visible);
@@ -186,7 +186,6 @@ namespace FullCount
             nextPitcherCue=PitcherCues.Length;
             foreach(int id in PitcherCues)HideCue(id);
             BindReels();
-            cueRow=0;
             StartStage(0);
         }
 
@@ -211,7 +210,8 @@ namespace FullCount
                 int id=effects[i];
                 if(id<0)continue;
                 any=true;
-                if(Array.IndexOf(effects,id)==i)Play(id,cueRow++);
+                reels[i]?.ShowBonus(cues[id].caption,cues[id].tint);
+                if(Array.IndexOf(effects,id)==i)PlaySound(id);
                 board[i]=targets[i];
                 if(!IsDemo)layout.Slots[i].trigger.Configure(board[i]);
             }
@@ -232,7 +232,6 @@ namespace FullCount
             if(last==0){
                 HideCue(0);
                 HideCue(1);
-                cueRow=0;
                 StartStage(1);
             }
             else if(last==1 || last==3){
@@ -254,7 +253,7 @@ namespace FullCount
         void EndMotion()
         {
             if(reels!=null && effects!=null)
-                for(int i=0;i<effects.Length;i++)if(effects[i]>=0)Present(i,1);
+                for(int i=0;i<effects.Length;i++)if(effects[i]>=0){ Present(i,1); reels[i]?.HideBonus(); }
             phase=-1;
         }
 
@@ -276,7 +275,6 @@ namespace FullCount
         {
             if(settled==null || phase>=0 || perfectApplied)return;
             perfectApplied=true;
-            cueRow=0;
             StartStage(2);
         }
 
@@ -326,7 +324,7 @@ namespace FullCount
                 if(EffectiveTier(id)==0 || (stamina && stamina.Remaining<=0))continue;
                 foreach(int other in PitcherCues)HideCue(other);
                 Play(id);
-                nextCueTime=layout.ReelTime+.54f;
+                nextCueTime=layout.ReelTime+.85f;
                 break;
             }
         }
@@ -341,7 +339,6 @@ namespace FullCount
             UpdatePitcherCues();
             if(phase==5){
                 if(!previewImpact || !previewImpact.IsPreviewing){
-                    cueRow=0;
                     StartStage(2);
                 }
             }else if(phase==4){

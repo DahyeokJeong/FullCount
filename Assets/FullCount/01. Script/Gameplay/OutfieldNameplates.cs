@@ -25,6 +25,33 @@ namespace FullCount
             public Vector3 rest;
             public Image rim, face;
             public Text current, next;
+            private Text bonus;
+
+            public void ShowBonus(Text source, Color tint)
+            {
+                if (!bonus)
+                {
+                    var panel = Plate("Bonus", root, 364, 94, new Color32(9,24,46,248)).rectTransform;
+                    panel.anchorMin = panel.anchorMax = panel.pivot = Vector2.one;
+                    panel.anchoredPosition = new Vector2(0, 96);
+                    bonus = Rect("Caption", panel, 350, 88).gameObject.AddComponent<Text>();
+                    bonus.alignment = TextAnchor.MiddleCenter;
+                    bonus.raycastTarget = false;
+                    bonus.resizeTextForBestFit = true;
+                    bonus.resizeTextMinSize = 32;
+                    bonus.resizeTextMaxSize = bonus.fontSize = 64;
+                    bonus.horizontalOverflow = HorizontalWrapMode.Wrap;
+                }
+                bonus.font = source.font;
+                bonus.color = tint;
+                bonus.text = source.text;
+                bonus.transform.parent.gameObject.SetActive(true);
+            }
+
+            public void HideBonus()
+            {
+                if (bonus) bonus.transform.parent.gameObject.SetActive(false);
+            }
             public int settled = -1;
             public int tintedRoll = -1;
             public bool spinning;

@@ -123,6 +123,8 @@ public sealed class PlayerController : MonoBehaviour
 	private Phase phase;
 
 	private bool swingUsed;
+	private const float SwingBufferSeconds = .1f;
+	private double swingDeadline;
 
 	private int strikes;
 
@@ -492,20 +494,25 @@ public sealed class PlayerController : MonoBehaviour
 			demoAutoPitcher = base.gameObject.AddComponent<DemoAutoPitcher>();
 		}
 		demoAutoPitcher.Configure(this, pinball);
-		if (!Application.isMobilePlatform)
+		if (Application.isEditor || !Application.isMobilePlatform)
 		{
 			DemoKeyboardInput demoKeyboardInput = GetComponent<DemoKeyboardInput>();
 			if (demoKeyboardInput == null)
 			{
 				demoKeyboardInput = base.gameObject.AddComponent<DemoKeyboardInput>();
 			}
-			demoKeyboardInput.Configure(this, pitchInput, pitchButton, swingButton, resetButton);
+			// Keep the touch controls available when testing a mobile target in the editor.
+			if (Application.isMobilePlatform)
+				demoKeyboardInput.Configure(this, pitchInput);
+			else
+				demoKeyboardInput.Configure(this, pitchInput, pitchButton, swingButton, resetButton);
 		}
 		ResetPlay();
 	}
 
 	private void FixedUpdate()
 	{
+		if (swingDeadline > 0) ConsumeSwingBuffer();
 		if (releasingDivider && phase == Phase.Batted && !NetworkGameSession.IsRemote)
 			FinishDividerRelease();
 		if (!NetworkGameSession.IsRemote && phase == Phase.Pitching)
@@ -546,8 +553,12 @@ public sealed class PlayerController : MonoBehaviour
 		}
 	}
 
+	private void OnDisable() => swingDeadline = 0;
+
 	private void Update()
 	{
+		if (swingDeadline > 0 && (SwingBlocked || phase != Phase.Pitching || Time.timeScale <= 0f))
+			swingDeadline = 0;
 		if (NetworkGameSession.IsRemote)
 		{
 			return;
@@ -869,31 +880,59 @@ public sealed class PlayerController : MonoBehaviour
 		}
 	}
 
+	private bool SwingBlocked => PauseMenuUI.IsPaused || (NetworkGameSession.IsActive && NetworkGameSession.Instance.MatchPaused)
+		|| swingUsed || RollingSlots || EffectsPreview || ReturningToPlay || (gameController && gameController.IsFinished);
+
 	public void Swing()
 	{
-		if (PauseMenuUI.IsPaused || swingUsed || batSwing.IsSwinging || RollingSlots || EffectsPreview || ReturningToPlay) return;
+		if (SwingBlocked || swingDeadline > 0 || batSwing.IsSwinging) return;
 		if (phase != Phase.Ready && phase != Phase.Windup && phase != Phase.Pitching && phase != Phase.Trapped) return;
-		if (!TutorialSession.AllowSwing()) return;
-		if (!NetworkGameSession.Route(GameNetworkAction.Swing) && (!gameController || !gameController.IsFinished))
+		if (!TutorialSession.AllowSwing() || NetworkGameSession.Route(GameNetworkAction.Swing)) return;
+
+		// Queue only a marginally early human press, on the machine simulating the pitch.
+		if (phase == Phase.Pitching && !GameModeSelection.ComputerIsBatting &&
+			ShouldBufferSwing(ArrivalTime, batSwing.Duration))
 		{
-			if (phase == Phase.Ready || phase == Phase.Windup)
-			{
-				PitchReviewTiming = SwingTiming.Early;
-			}
-			else if (phase == Phase.Pitching || phase == Phase.Trapped)
-			{
-				swingUsed = true;
-				float num = ((phase == Phase.Trapped || ball.linearVelocity.z >= -0.5f) ? 0f : ((ball.position.z - bat.position.z) / (0f - ball.linearVelocity.z)));
-				PitchReviewTiming = ((num > 0.075f) ? SwingTiming.Early : ((num < 0.005f) ? SwingTiming.Late : SwingTiming.OnTime));
-			}
-			batSwing.Swing(phase == Phase.Pitching);
-			MatchAudio.Swing();
-			if (phase == Phase.Pitching)
-			{
-				timingAssist.BeginSwing();
-			}
-			UpdateButtons();
+			swingDeadline = Time.unscaledTimeAsDouble + SwingBufferSeconds;
+			return;
 		}
+		PerformSwing();
+	}
+
+	internal static bool ShouldBufferSwing(float lead, float duration) =>
+		lead > duration && lead <= duration + SwingBufferSeconds;
+
+	private void ConsumeSwingBuffer()
+	{
+		if (phase != Phase.Pitching || SwingBlocked || batSwing.IsSwinging || NetworkGameSession.IsRemote)
+		{
+			swingDeadline = 0;
+			return;
+		}
+		if (Time.unscaledTimeAsDouble < swingDeadline && ArrivalTime > batSwing.Duration) return;
+		swingDeadline = 0;
+		PerformSwing();
+	}
+
+	private void PerformSwing()
+	{
+		if (phase == Phase.Ready || phase == Phase.Windup)
+		{
+			PitchReviewTiming = SwingTiming.Early;
+		}
+		else if (phase == Phase.Pitching || phase == Phase.Trapped)
+		{
+			swingUsed = true;
+			float num = ((phase == Phase.Trapped || ball.linearVelocity.z >= -0.5f) ? 0f : ((ball.position.z - bat.position.z) / (0f - ball.linearVelocity.z)));
+			PitchReviewTiming = ((num > 0.075f) ? SwingTiming.Early : ((num < 0.005f) ? SwingTiming.Late : SwingTiming.OnTime));
+		}
+		batSwing.Swing(phase == Phase.Pitching);
+		MatchAudio.Swing();
+		if (phase == Phase.Pitching)
+		{
+			timingAssist.BeginSwing();
+		}
+		UpdateButtons();
 	}
 
 	private void OnBallCollision(Collision collision)
@@ -1184,6 +1223,7 @@ public sealed class PlayerController : MonoBehaviour
 
 	public void ResetPlay()
 	{
+		swingDeadline = 0;
 		releasingDivider = null;
 		if (NetworkGameSession.IsRemote)
 		{

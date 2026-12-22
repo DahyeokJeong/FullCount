@@ -15,9 +15,21 @@ public sealed class NetworkGameSession : MonoBehaviour
 	private string hostName;
 
 	private string guestName;
-    internal bool GuestRed {get;private set;}
-    private bool remoteHostRed;
-    internal bool HostRed=>NetworkServer.active ? Portraits.Red : remoteHostRed;
+    private string[] hostRoster, guestRoster;
+
+    private static string[] Names(TeamLineup team) =>
+        team.players.Take(10).Select(p => PlayerProfile.PlayerName(p.name)).ToArray();
+
+    internal string MatchPlayer(bool home, int slot)
+    {
+        var names = home != HostPlaysAway ? hostRoster : guestRoster;
+        if (names != null && (uint)slot < names.Length && !string.IsNullOrEmpty(names[slot]))
+            return names[slot];
+        return PlayerProfile.MatchName(home) + (slot == 9 ? " 투수" : $" {slot+1}번");
+    }
+    internal byte GuestUniform {get;private set;}
+    private byte remoteHostUniform;
+    internal byte HostUniform=>NetworkServer.active ? Portraits.Uniform : remoteHostUniform;
     private byte[] guestPositions;
     internal int GuestDefense(int position)
     {
@@ -156,7 +168,8 @@ public sealed class NetworkGameSession : MonoBehaviour
 		{
 			if (NetworkServer.active && !changingScene && SceneManager.GetActiveScene().name == "RoomScene" && NetworkServer.connections.Count == 2)
 			{
-				return NetworkServer.connections.Values.All((NetworkConnectionToClient c) => c.isReady);
+				return guestRoster != null && GuestSkills != null &&
+                    NetworkServer.connections.Values.All((NetworkConnectionToClient c) => c.isReady);
 			}
 			return false;
 		}
@@ -239,10 +252,12 @@ public sealed class NetworkGameSession : MonoBehaviour
 		frameSequence = 0u;
 		sentFinalFrame = false;
 		changingScene = false;
-		hostName = PlayerProfile.DisplayName;
-		guestName = ""; GuestSkills = null; GuestRed=false;
+		hostName = PlayerProfile.PublicTeamName(PlayerProfile.DisplayName);
+		guestName = ""; GuestSkills = null; GuestUniform=0;
 		NetworkServer.RegisterHandler<GameInputMessage>(HandleInput);
-		NetworkServer.RegisterHandler<RoomPlayerNameMessage>(ReceiveRoomPlayerName);
+        hostRoster = Names(TeamLineup.Load());
+        guestRoster = null;
+		NetworkServer.RegisterHandler<RoomPlayerNameMessageV2>(ReceiveRoomPlayerName);
 	}
 
 	internal void SendLocalPlayerName()
@@ -250,49 +265,56 @@ public sealed class NetworkGameSession : MonoBehaviour
 		if (!NetworkServer.active && NetworkClient.isConnected)
 		{
 			var team = TeamLineup.Load();
-			NetworkClient.Send(new RoomPlayerNameMessage
+            guestRoster = Names(team);
+			NetworkClient.Send(new RoomPlayerNameMessageV2
 			{
-				displayName = PlayerProfile.DisplayName, red=Portraits.Red, skills = MatchSkills.Pack(team),
+                names = guestRoster,
+				displayName = PlayerProfile.PublicTeamName(PlayerProfile.DisplayName), uniform=Portraits.Uniform, skills = MatchSkills.Pack(team),
 				positions = team.players.Take(9).Select(p => (byte)p.position).ToArray()
 			});
 		}
 	}
 
-	private void ReceiveRoomPlayerName(NetworkConnectionToClient peer, RoomPlayerNameMessage message)
+	private void ReceiveRoomPlayerName(NetworkConnectionToClient peer, RoomPlayerNameMessageV2 message)
 	{
 		if (peer != NetworkServer.localConnection && !changingScene && !(SceneManager.GetActiveScene().name != "RoomScene"))
 		{
-			GuestRed=message.red;
+            if (message.names?.Length != 10 || !MatchSkills.Valid(message.skills))
+            {
+                peer.Disconnect();
+                return;
+            }
+            guestRoster = message.names.Select(PlayerProfile.PlayerName).ToArray();
+			GuestUniform=Portraits.Valid(message.uniform);
 			guestPositions = message.positions is {Length: 9} && message.positions.All(p => p < 9)
 				&& message.positions.Distinct().Count() == 9 ? message.positions : null;
-            GuestSkills = MatchSkills.Valid(message.skills) ? message.skills : null;
-            string text = PlayerProfile.NormalizeDemoName(message.displayName);
-			if (text.Length != 0)
-			{
-				guestName = text;
-				SendRoomState();
-			}
+            GuestSkills = message.skills;
+            guestName = PlayerProfile.PublicTeamName(message.displayName);
+            SendRoomState();
 		}
 	}
 
 	private void RegisterClient()
 	{
+        if (!NetworkServer.active) hostRoster = null;
 		GameModeSelection.Current = GameMode.LanMultiplayer;
 		MatchReady = false;
 		inputSequence = (receivedSequence = 0u);
 		ReceivedFrames = 0;
 		NetworkClient.RegisterHandler<GameFrameMessage>(ReceiveFrame);
-		NetworkClient.RegisterHandler(delegate(RoomStateMessage message)
+		NetworkClient.RegisterHandler(delegate(RoomStateMessageV2 message)
 		{
 			if (!NetworkServer.active)
 			{
 				RoomPlayers = message.players;
+                if (message.hostRoster?.Length == 10)
+                    hostRoster = message.hostRoster.Select(PlayerProfile.PlayerName).ToArray();
 				RoomInnings = message.innings;
 				AllowExtraInnings = message.extraInnings;
 				HostPlaysAway = message.hostAway;
-                GuestRed=message.guestRed;remoteHostRed=message.hostRed;
-				hostName = message.hostName;
-				guestName = message.guestName;
+                GuestUniform=Portraits.Valid(message.guestUniform);remoteHostUniform=Portraits.Valid(message.hostUniform);
+				hostName = PlayerProfile.PublicTeamName(message.hostName);
+				guestName = message.players < 2 ? "" : PlayerProfile.PublicTeamName(message.guestName);
 			}
 		});
 	}
@@ -306,6 +328,7 @@ public sealed class NetworkGameSession : MonoBehaviour
 		Time.timeScale = 1f;
 		GameModeSelection.Current = GameMode.Single;
 		RoomPlayers = 0;
+        if (!NetworkServer.active && !IsFinishedGameScene()) hostRoster = guestRoster = null;
 		RoomInnings = 3;
 		AllowExtraInnings = false;
 		if (!IsFinishedGameScene())
@@ -341,7 +364,7 @@ public sealed class NetworkGameSession : MonoBehaviour
 		{
 			if (connection != NetworkServer.localConnection && !changingScene)
 			{
-				guestName = ""; GuestSkills = null; GuestRed=false;
+				guestName = ""; GuestSkills = null; GuestUniform=0; guestRoster = null;
 			}
 			if (changingScene || MatchReady)
 			{
@@ -384,14 +407,15 @@ public sealed class NetworkGameSession : MonoBehaviour
 		return !flag;
 	}
 
-	private void SendRoomState()
+	private void SendRoomState(bool includeRoster = true)
 	{
-		NetworkServer.SendToAll(new RoomStateMessage
+		NetworkServer.SendToAll(new RoomStateMessageV2
 		{
+            hostRoster = includeRoster ? hostRoster : null,
 			players = RoomPlayers,
 			innings = RoomInnings,
 			extraInnings = AllowExtraInnings,
-			hostAway = HostPlaysAway,hostRed=HostRed,guestRed=GuestRed,
+			hostAway = HostPlaysAway,hostUniform=HostUniform,guestUniform=GuestUniform,
 			hostName = hostName,
 			guestName = guestName
 		});
@@ -597,7 +621,7 @@ public sealed class NetworkGameSession : MonoBehaviour
 		{
 			nextRoomUpdate = Time.unscaledTimeAsDouble + 0.2;
 			RoomPlayers = NetworkServer.connections.Count;
-			SendRoomState();
+			SendRoomState(false);
 		}
 		if (!NetworkServer.active || !MatchReady || view == null)
 		{

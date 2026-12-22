@@ -88,7 +88,7 @@ public sealed class GameController : MonoBehaviour
 		GameState state = State;
 		if (GameModeSelection.Current == GameMode.Single && state.CompletedPlays == 0 && state.Inning == 1)
 		{
-			Managers.GameState.NewGame(7, 9, useMultiplayerEndRules: false, allowExtraInnings: false);
+			Managers.GameState.NewGame(9, 9, useMultiplayerEndRules: false, allowExtraInnings: false);
 		}
 		if (playController == null)
 		{
@@ -433,7 +433,7 @@ public sealed class GameController : MonoBehaviour
 			component.StopPractice();
 		}
 		bool isActive = NetworkGameSession.IsActive;
-		int num = (isActive ? NetworkGameSession.Instance.RoomInnings : 3);
+		int num = (isActive ? NetworkGameSession.Instance.RoomInnings : GameModeSelection.Current == GameMode.Single ? 1 : 3);
 		Managers.GameState.NewGame(10 - num, 9, isActive, isActive && NetworkGameSession.Instance.AllowExtraInnings);
 		if (batter != null)
 		{

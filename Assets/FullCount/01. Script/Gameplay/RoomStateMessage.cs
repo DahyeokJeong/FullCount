@@ -2,8 +2,9 @@ using Mirror;
 
 namespace FullCount {
 
-public struct RoomStateMessage : NetworkMessage
+public struct RoomStateMessageV2 : NetworkMessage
 {
+    public string[] hostRoster;
 	public int players;
 
 	public int innings;
@@ -11,7 +12,7 @@ public struct RoomStateMessage : NetworkMessage
 	public bool extraInnings;
 
 	public bool hostAway;
-    public bool hostRed,guestRed;
+    public byte hostUniform,guestUniform;
 
 	public string hostName;
 

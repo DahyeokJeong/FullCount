@@ -64,9 +64,11 @@ public sealed class PitcherUIController : MonoBehaviour
 		}
 	}
 
+	private PressAction pressInput;
+
 	private void OnEnable()
 	{
-		fork.onClick.AddListener(Fork);
+		pressInput = PressAction.Bind(fork, Fork);
 		if (type != null)
 		{
 			type.onClick.AddListener(Type);
@@ -75,7 +77,7 @@ public sealed class PitcherUIController : MonoBehaviour
 
 	private void OnDisable()
 	{
-		fork.onClick.RemoveListener(Fork);
+		if (pressInput) pressInput.Unbind();
 		if (type != null)
 		{
 			type.onClick.RemoveListener(Type);
@@ -96,6 +98,7 @@ public sealed class PitcherUIController : MonoBehaviour
 	{
 		if (!PauseMenuUI.IsPaused && forkGuard.Accept())
 		{
+			MatchAudio.ForkPress();
 			trap.ToggleManual();
 		}
 	}

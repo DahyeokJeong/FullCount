@@ -22,3 +22,5 @@ google-services.json.meta
 GoogleService-Info.plist.meta
 google-services-desktop.json
 google-services-desktop.json.meta
+/Assets/Plugins/Android/FirebaseApp.androidlib/res/values/google-services.xml
+/Assets/Plugins/Android/FirebaseApp.androidlib/res/values/google-services.xml.meta

@@ -26,6 +26,9 @@ public sealed class NetworkConnectionController : MonoBehaviour
 	private bool disconnectRequested;
 
 	private const int DiscoveryPort = 47777;
+	// iOS broadcast requires a separate entitlement. Direct KCP uses unicast.
+	internal static bool DirectOnly => Application.platform == RuntimePlatform.IPhonePlayer;
+	internal const string DirectHint = "같은 Wi-Fi에서 방장 IP 또는 FC- 주소 코드를 입력하세요.";
 
 	private const string DiscoveryPrefix = "FULLCOUNT/1/";
 
@@ -56,6 +59,37 @@ public sealed class NetworkConnectionController : MonoBehaviour
 	public string JoinedRoomCode { get; private set; } = "";
 
 	public int Port => port;
+    internal bool Online => manager && manager.transport is InternetTransport && manager.isNetworkActive;
+    internal string Invite => Online ? ((InternetTransport)manager.transport).Code : HostedRoomCode;
+
+    internal bool StartInternet(string code=null)
+    {
+        if(!CanStart || (code!=null && !InternetTransport.IsCode(code))) return false;
+        var relay=GetComponent<InternetTransport>() ?? gameObject.AddComponent<InternetTransport>();
+        if(!relay.Available()) return ReportError("인터넷 친선전을 지원하지 않는 기기입니다.");
+        LastError="";
+        JoinedRoomCode=code ?? "";
+        manager.transport=Transport.active=relay;
+        try
+        {
+            if(code==null) manager.StartHost();
+            else { manager.networkAddress=code; manager.StartClient(); }
+            Refresh();
+            return manager.isNetworkActive;
+        }
+        catch(Exception)
+        {
+            Disconnect();
+            return ReportError("인터넷 친선전을 시작하지 못했습니다.");
+        }
+    }
+
+    internal void RelayClosed(string reason)
+    {
+        if(!Online) return;
+        Disconnect();
+        ReportError(reason ?? "친선전 연결이 종료됐습니다.");
+    }
 
 	public bool IsHost
 	{
@@ -152,8 +186,11 @@ public sealed class NetworkConnectionController : MonoBehaviour
 		{
 			return ReportError("접속을 종료한 뒤 다시 참가하세요.");
 		}
+        code=code?.Trim().ToUpperInvariant();
+        if(InternetTransport.IsCode(code)) return StartInternet(code);
 		if (RoomConnectionCode.TryNormalizeShortCode(code, out var code2))
 		{
+			if (DirectOnly) return ReportError(DirectHint);
 			return FindRoom(code2);
 		}
 		if (TryParseHostAddress(code, out var address))
@@ -162,7 +199,7 @@ public sealed class NetworkConnectionController : MonoBehaviour
 		}
 		if (!RoomConnectionCode.TryDecode(code, out var address2, out var endpointPort))
 		{
-			return ReportError("4글자 방 코드, FC- 주소 코드 또는 방장 PC의 IPv4 주소를 확인하세요.");
+			return ReportError(DirectOnly ? DirectHint : "방 코드, FC- 주소 코드 또는 방장 IP를 확인하세요.");
 		}
 		return JoinEndpoint(address2, endpointPort, RoomConnectionCode.Encode(address2, endpointPort));
 	}
@@ -194,6 +231,11 @@ public sealed class NetworkConnectionController : MonoBehaviour
 			if (!NetworkServer.active)
 			{
 				return ReportError("방을 시작하지 못했습니다.");
+			}
+			if (DirectOnly)
+			{
+				Refresh();
+				return true;
 			}
 			try
 			{
@@ -294,6 +336,7 @@ public sealed class NetworkConnectionController : MonoBehaviour
 		{
 			return ReportError("접속 중이거나 네트워크 구성이 준비되지 않았습니다.");
 		}
+        if(manager.transport is InternetTransport) manager.transport=Transport.active=GetComponent<KcpTransport>();
 		if (!(manager.transport is KcpTransport kcpTransport))
 		{
 			return ReportError("GameNetworkManager에 KcpTransport를 연결하세요.");
@@ -405,7 +448,7 @@ public sealed class NetworkConnectionController : MonoBehaviour
 				}
 				else if (iPEndPoint == null)
 				{
-					ReportError("방을 찾지 못했습니다. 같은 네트워크인지 확인하거나 주소 코드로 참가하세요.");
+					ReportError("방을 찾지 못했어요. 같은 Wi-Fi에서 방장 IP로 다시 시도하세요.");
 				}
 				else
 				{
@@ -533,12 +576,25 @@ public sealed class NetworkConnectionController : MonoBehaviour
 
 	public static string[] GetLocalIPv4Addresses()
 	{
-		return (from info in (from adapter in NetworkInterface.GetAllNetworkInterfaces()
-				where adapter.OperationalStatus == OperationalStatus.Up && adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback
-				orderby adapter.GetIPProperties().GatewayAddresses.Any((GatewayIPAddressInformation g) => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)) descending, (adapter.NetworkInterfaceType != NetworkInterfaceType.Ethernet && adapter.NetworkInterfaceType != NetworkInterfaceType.Wireless80211) ? 1 : 0
-				select adapter).SelectMany((NetworkInterface adapter) => adapter.GetIPProperties().UnicastAddresses)
-			where info.Address.AddressFamily == AddressFamily.InterNetwork
-			select info.Address.ToString()).Distinct().ToArray();
+		try
+		{
+			return NetworkInterface.GetAllNetworkInterfaces()
+				.Where(a => a.OperationalStatus == OperationalStatus.Up && a.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+				.OrderByDescending(a => a.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ||
+					a.Name == "en0" || a.Name.StartsWith("wlan", StringComparison.OrdinalIgnoreCase))
+				.ThenByDescending(a => a.NetworkInterfaceType == NetworkInterfaceType.Ethernet)
+				.SelectMany(a => a.GetIPProperties().UnicastAddresses)
+				.Select(info => info.Address)
+				.Where(ip => ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip) && !ip.Equals(IPAddress.Any))
+				.Select(ip => ip.ToString()).Distinct().ToArray();
+		}
+		catch (Exception e) when (e is NetworkInformationException || e is NotSupportedException ||
+			e is SocketException || e is NotImplementedException)
+		{
+			// A guest can still connect using the host's IP.
+			Debug.LogWarning("[LAN] Wi-Fi address unavailable: " + e.GetType().Name);
+			return Array.Empty<string>();
+		}
 	}
 }
 
