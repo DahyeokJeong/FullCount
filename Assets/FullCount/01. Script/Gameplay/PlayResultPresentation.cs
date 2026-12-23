@@ -25,15 +25,6 @@ internal sealed class PlayResultPresentation
 		public ParticleSystem.Particle[] particles;
 	}
 
-	private sealed class ScoreVisual
-	{
-		public GameObject root;
-
-		public (Text current, Text next) away;
-
-		public (Text current, Text next) home;
-	}
-
 	private sealed class RunnerVisual
 	{
 		public GameObject root;
@@ -65,7 +56,7 @@ internal sealed class PlayResultPresentation
 
 	private readonly VfxPool<FireworkBurst> fireworkPool;
 
-	private readonly VfxPool<ScoreVisual> scorePool;
+	private readonly VfxPool<ScoreBanner> scorePool;
 
 	private readonly VfxPool<RunnerVisual> runnerPool;
 
@@ -105,7 +96,7 @@ internal sealed class PlayResultPresentation
 
 	private bool advanceOverview;
 
-	private ScoreVisual score;
+	private ScoreBanner score;
 
 	private FieldCameraDirector fieldCamera;
 
@@ -158,13 +149,13 @@ internal sealed class PlayResultPresentation
 		{
 			DestroyRoot(burst.origin);
 		}, 11);
-		scorePool = manager.OwnPool(CreateScoreVisual, delegate(ScoreVisual visual)
+		scorePool = manager.OwnPool(CreateScoreBanner, delegate(ScoreBanner visual)
 		{
 			if (visual.root != null)
 			{
 				visual.root.SetActive(value: false);
 			}
-		}, delegate(ScoreVisual visual)
+		}, delegate(ScoreBanner visual)
 		{
 			if (visual.root != null)
 			{
@@ -518,7 +509,7 @@ internal sealed class PlayResultPresentation
 	{
 		Clear();
 		caption.enabled = false;
-		ScheduleScoring(0f, 0, 0, 3, 0, preview: true);
+		ScheduleScoring(0f, 2, 1, 0, 2, preview: true, direct: true);
 	}
 
 	private void ShowOutcome(PlayResult result, bool preview, bool scored)
@@ -786,7 +777,7 @@ internal sealed class PlayResultPresentation
 		AddFirework(10, 4.34f, accent: true);
 	}
 
-	private void ScheduleScoring(float start, int awayBefore, int homeBefore, int awayRuns, int homeRuns, bool preview, float homeApproach = 0f, bool? runnerHome = null)
+	private void ScheduleScoring(float start, int awayBefore, int homeBefore, int awayRuns, int homeRuns, bool preview, float homeApproach = 0f, bool? runnerHome = null, bool direct = false)
 	{
 		if (sequence == null)
 		{
@@ -799,7 +790,7 @@ internal sealed class PlayResultPresentation
 		}
 		GameObject gameObject = GameObject.Find("ThirdBaseAnchor");
 		GameObject gameObject2 = GameObject.Find("HomeAnchor");
-		if (gameObject != null && gameObject2 != null)
+		if (!direct && gameObject != null && gameObject2 != null)
 		{
 			if (runner == null)
 			{
@@ -824,20 +815,25 @@ internal sealed class PlayResultPresentation
 				}, 0f, 1f, 1.65f).SetEase(Ease.Linear));
 			}
 		}
-		float num = start + 1.65f;
-		float num2 = num + 1.55f;
-		score = scorePool.Rent();
-		AddRollingScore(score.away, awayBefore, awayBefore + awayRuns, start, num);
-		AddRollingScore(score.home, homeBefore, homeBefore + homeRuns, start, num);
-		sequence.InsertCallback(start, delegate
-		{
-			caption.enabled = false;
-			score.root.SetActive(value: true);
-		});
-		sequence.InsertCallback(num2 - 0.12f, delegate
-		{
-			score.root.SetActive(value: false);
-			if (runner != null)
+		// Timeline advances at half speed. Land the final flip on the runner's touch.
+        float reveal = direct ? start : start + 1.05f;
+        float end = reveal + 1.25f;
+        score = scorePool.Rent();
+        bool special = score.Prepare(homeBefore, awayBefore, homeRuns, awayRuns,
+            homeRun || direct, runnerHome == true || (!preview && Managers.GameState.State.IsFinished &&
+                homeRuns > 0 && homeBefore <= awayBefore && homeBefore + homeRuns > awayBefore), preview);
+        sequence.InsertCallback(start, () => caption.enabled = false);
+        sequence.InsertCallback(reveal, () => score.root.SetActive(true));
+        sequence.Insert(reveal, DOTween.To(score.Draw, 0f, 2.5f, 1.25f).SetEase(Ease.Linear));
+        if (special && runnerHome != true)
+        {
+            AddFirework(0, reveal + .51f, true, score.root.GetComponent<RectTransform>());
+            AddFirework(1, reveal + .60f, true, score.root.GetComponent<RectTransform>());
+        }
+        sequence.InsertCallback(end, delegate
+        {
+            score.root.SetActive(false);
+            if (runner != null)
 			{
 				runner.root.SetActive(value: false);
 			}
@@ -848,78 +844,10 @@ internal sealed class PlayResultPresentation
 			scoringCloseUp = false;
 			caption.enabled = !preview && Managers.GameState.State.IsFinished;
 		});
-		MinimumDuration = Mathf.Max(MinimumDuration, num2 / 0.5f);
+		MinimumDuration = Mathf.Max(MinimumDuration, end / 0.5f);
 	}
 
-	private ScoreVisual CreateScoreVisual()
-	{
-		GameObject gameObject = new GameObject("Scoring_Play_Score", typeof(RectTransform));
-		RectTransform rectTransform = (RectTransform)gameObject.transform;
-		rectTransform.SetParent(caption.transform, worldPositionStays: false);
-		rectTransform.sizeDelta = new Vector2(414f, 140f);
-		rectTransform.localScale = wordmarkScale;
-		gameObject.SetActive(value: false);
-		ScoreGlyph(rectTransform, "Separator", ":", 0f);
-		return new ScoreVisual
-		{
-			root = gameObject,
-			away = CreateScoreDrum(rectTransform, "Away", -128f),
-			home = CreateScoreDrum(rectTransform, "Home", 128f)
-		};
-	}
-
-	private (Text current, Text next) CreateScoreDrum(RectTransform parent, string name, float x)
-	{
-		RectTransform rectTransform = (RectTransform)new GameObject(name + "_Score_Mask", typeof(RectTransform), typeof(RectMask2D)).transform;
-		rectTransform.SetParent(parent, worldPositionStays: false);
-		rectTransform.anchoredPosition = Vector2.right * x;
-		rectTransform.sizeDelta = new Vector2(230f, 132f);
-		return (current: ScoreGlyph(rectTransform, "Current", "", 0f), next: ScoreGlyph(rectTransform, "Next", "", 0f));
-	}
-
-	private void AddRollingScore((Text current, Text next) drum, int before, int after, float start, float homeIn)
-	{
-		var (current, next) = drum;
-		current.text = before.ToString();
-		current.rectTransform.anchoredPosition = Vector2.zero;
-		next.enabled = before < after;
-		if (before < after)
-		{
-			next.text = after.ToString();
-			next.rectTransform.anchoredPosition = Vector2.up * 132f;
-			sequence.Insert(start + 0.18f, DOTween.To(SetDrumOffset, 0f, -30.36f, 1.0699999f).SetEase(Ease.OutSine));
-			sequence.Insert(homeIn - 0.4f, DOTween.To(SetDrumOffset, -30.36f, -24.36f, 0.1f).SetEase(Ease.OutQuad));
-			sequence.Insert(homeIn - 0.3f, DOTween.To(SetDrumOffset, -24.36f, -30.36f, 0.12f).SetEase(Ease.OutQuad));
-			sequence.Insert(homeIn, DOTween.To(SetDrumOffset, -30.36f, -137f, 0.13f).SetEase(Ease.InQuad));
-			sequence.Insert(homeIn + 0.13f, DOTween.To(SetDrumOffset, -137f, -132f, 0.07f).SetEase(Ease.OutQuad));
-		}
-		void SetDrumOffset(float y)
-		{
-			current.rectTransform.anchoredPosition = Vector2.up * y;
-			next.rectTransform.anchoredPosition = Vector2.up * (132f + y);
-		}
-	}
-
-	private Text ScoreGlyph(RectTransform parent, string name, string value, float x)
-	{
-		Text component = new GameObject(name, typeof(RectTransform), typeof(Text), typeof(Outline)).GetComponent<Text>();
-		component.transform.SetParent(parent, worldPositionStays: false);
-		component.rectTransform.anchoredPosition = Vector2.right * x;
-		component.rectTransform.sizeDelta = new Vector2(224f, 132f);
-		component.font = caption.font;
-		component.fontStyle = FontStyle.Italic;
-		component.fontSize = 96;
-		component.alignment = TextAnchor.MiddleCenter;
-		component.horizontalOverflow = HorizontalWrapMode.Overflow;
-		component.verticalOverflow = VerticalWrapMode.Overflow;
-		component.color = new Color32(byte.MaxValue, 236, 193, byte.MaxValue);
-		component.raycastTarget = false;
-		component.text = value;
-		Outline component2 = component.GetComponent<Outline>();
-		component2.effectColor = new Color32(16, 38, 64, byte.MaxValue);
-		component2.effectDistance = new Vector2(4f, -5f);
-		return component;
-	}
+	private ScoreBanner CreateScoreBanner() => new ScoreBanner(caption);
 
 	private RunnerVisual RentRunner(bool? home = null)
 	{

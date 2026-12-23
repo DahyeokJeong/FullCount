@@ -54,6 +54,13 @@ public sealed class BatSwing : MonoBehaviour
 
 	public float Duration => duration;
 
+    internal Quaternion PreviewRotation(float age)
+    {
+        if (age >= duration)
+            return Quaternion.Slerp(finish,ready,Mathf.SmoothStep(0,1,(age-duration)/Mathf.Max(.02f,returnDuration)));
+        return Quaternion.Slerp(ready,finish,1-Mathf.Pow(1-Mathf.Clamp01(age/Mathf.Max(.02f,duration)),initialSwingResponse));
+    }
+
 	public bool IsStriking
 	{
 		get

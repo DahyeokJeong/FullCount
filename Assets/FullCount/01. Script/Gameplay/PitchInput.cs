@@ -20,7 +20,9 @@ public sealed class PitchInput : MonoBehaviour, IPointerDownHandler, IEventSyste
 
 	public bool IsCharging { get; private set; }
 
-	public float Charge { get; private set; }
+	internal float PreviewCharge(float elapsed) => Mathf.Clamp01(elapsed / chargeSeconds);
+
+    public float Charge { get; private set; }
 
 	private float RawCharge => Mathf.Max(0f, (float)((Time.timeAsDouble - chargeStartedAt) / (double)chargeSeconds));
 

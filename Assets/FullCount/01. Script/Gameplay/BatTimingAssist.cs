@@ -101,16 +101,30 @@ public sealed class BatTimingAssist
 		{
 			return false;
 		}
-		float num2 = profile.Length * Mathf.Abs(swing.transform.lossyScale.x);
-		if (ball.position.x < position.x || ball.position.x > position.x + num2 + radius * 0.5f)
+		return ApplyContact(ball.position,linearVelocity,inputLead);
+    }
+
+    internal bool TryHistorical(Vector3 crossing, Vector3 velocity,float lead)
+    {
+        if (!enabled || !profile || ball.isKinematic || velocity.z >= -.5f ||
+            lead < -lateGraceSeconds || lead > swing.Duration + .1f) return false;
+        return ApplyContact(crossing,velocity,Mathf.Min(lead,swing.Duration));
+    }
+
+    private bool ApplyContact(Vector3 contact,Vector3 linearVelocity,float lead)
+    {
+        Vector3 position = swing.transform.position;
+        float num2 = profile.Length * Mathf.Abs(swing.transform.lossyScale.x);
+		if (contact.x < position.x || contact.x > position.x + num2 + radius * 0.5f)
 		{
 			return false;
 		}
-		if (Mathf.Abs(ball.position.y - position.y) > radius + 0.1f)
+		if (Mathf.Abs(contact.y - position.y) > radius + 0.1f)
 		{
 			return false;
 		}
-		float num3 = Mathf.Clamp((inputLead - 0.04f) / 0.1f, -1f, 1f);
+		ball.position = contact;
+        float num3 = Mathf.Clamp((lead - 0.04f) / 0.1f, -1f, 1f);
 		Vector3 solved = new Vector3(Mathf.Clamp(linearVelocity.x / Mathf.Abs(linearVelocity.z) * 0.3f + num3 * 0.25f, -0.4f, 0.4f), 0f, 1f).normalized * linearVelocity.magnitude + Vector3.up * Mathf.Max(0f, linearVelocity.y) * 0.25f;
 		profile.ApplyAssisted(ball, linearVelocity, solved, radius);
 		AssistedHitCount++;

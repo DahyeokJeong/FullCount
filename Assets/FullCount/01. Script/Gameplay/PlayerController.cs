@@ -533,7 +533,28 @@ public sealed class PlayerController : MonoBehaviour
 		}
 	}
 
-	private void RecordPlateCrossing()
+	private Vector3 crossedAt, incomingAtPlate;
+    private double crossedTime, decisionAt;
+    private PocketKind? pendingCall;
+
+    internal void SwingFromSnapshot(float lead)
+    {
+        if (!IsPitching || crossedTime == 0)
+        {
+            Swing();
+            return;
+        }
+        if (SwingBlocked || batSwing.IsSwinging || swingDeadline > 0) return;
+        // A late packet may change an undecided pitch only. Never rewind a committed play.
+        PerformSwing();
+        timingAssist.Cancel();
+        if (Time.unscaledTimeAsDouble-crossedTime > SwingHistory.MaxAge) return;
+        PitchReviewTiming = lead > .075f ? SwingTiming.Early : lead < .005f ? SwingTiming.Late : SwingTiming.OnTime;
+        if (timingAssist.TryHistorical(crossedAt,incomingAtPlate,lead))
+            RegisterBatContact(batImpact.LastContactMatched);
+    }
+
+    private void RecordPlateCrossing()
 	{
 		if (!(strikeZoneReceiver == null) && !plateCrossingX.HasValue)
 		{
@@ -542,7 +563,10 @@ public sealed class PlayerController : MonoBehaviour
 			if (previousPitchPosition.z > z && position.z <= z)
 			{
 				float t = Mathf.InverseLerp(previousPitchPosition.z, position.z, z);
-				plateCrossingX = Mathf.Lerp(previousPitchPosition.x, position.x, t);
+				crossedAt = Vector3.Lerp(previousPitchPosition, position, t);
+                incomingAtPlate = ball.linearVelocity;
+                crossedTime = Time.unscaledTimeAsDouble;
+                plateCrossingX = crossedAt.x;
 				RecordReviewLocation(plateCrossingX.Value);
 			}
 			else if (position.z <= z)
@@ -563,7 +587,12 @@ public sealed class PlayerController : MonoBehaviour
 		{
 			return;
 		}
-		if (IsRollFastForward && (phase != Phase.Batted || !pinball.IsLive || PauseMenuUI.IsPaused))
+		if (pendingCall.HasValue && IsPitching && !PauseMenuUI.IsPaused)
+        {
+            if (Time.unscaledTimeAsDouble >= decisionAt || swingUsed) FinishPitchCall(pendingCall.Value);
+            return;
+        }
+        if (IsRollFastForward && (phase != Phase.Batted || !pinball.IsLive || PauseMenuUI.IsPaused))
 		{
 			StopRollFastForward();
 		}
@@ -768,6 +797,8 @@ public sealed class PlayerController : MonoBehaviour
 			CurrentPitchCharge = Mathf.Clamp01(charge);
 			WasTimeoutPitch = timeout;
 			phase = Phase.Pitching;
+            crossedTime = 0;
+            pendingCall = null;
 			plateCrossingX = null;
 			previousPitchPosition = ball.position;
 			swingUsed = batSwing.IsStriking;
@@ -946,7 +977,8 @@ public sealed class PlayerController : MonoBehaviour
 
 	private void RegisterBatContact(bool sweetSpot)
 	{
-		timingAssist.Cancel();
+		pendingCall = null;
+        timingAssist.Cancel();
 		phase = Phase.Batted;
 		batSwing.LockBallContact();
 		contactedBat = true;
@@ -988,7 +1020,19 @@ public sealed class PlayerController : MonoBehaviour
 				pocketKind = (strike ? PocketKind.Strike : PocketKind.Ball);
 			}
 		}
-		result = ResolveResult(pocketKind, contactedBat);
+		if (NetworkGameSession.IsActive && !NetworkGameSession.LocalIsBatter && !swingUsed && !pendingCall.HasValue)
+        {
+            // Allow the guest's last visible swing to arrive before the strike/ball is final.
+            decisionAt = (crossedTime > 0 ? crossedTime : Time.unscaledTimeAsDouble) + SwingHistory.MaxAge;
+            if (Time.unscaledTimeAsDouble < decisionAt) { pendingCall = pocketKind; return; }
+        }
+        if (!pendingCall.HasValue) FinishPitchCall(pocketKind);
+    }
+
+    private void FinishPitchCall(PocketKind pocketKind)
+    {
+        pendingCall = null;
+        result = ResolveResult(pocketKind, contactedBat);
 		phase = Phase.Resolved;
 		pinball.BeginRearPitchRunout();
 		batSwing.Stop();
@@ -1223,6 +1267,8 @@ public sealed class PlayerController : MonoBehaviour
 
 	public void ResetPlay()
 	{
+        pendingCall = null;
+        crossedTime = 0;
 		swingDeadline = 0;
 		releasingDivider = null;
 		if (NetworkGameSession.IsRemote)

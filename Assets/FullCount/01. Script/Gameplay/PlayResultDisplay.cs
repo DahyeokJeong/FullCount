@@ -100,6 +100,7 @@ public sealed class PlayResultDisplay : MonoBehaviour
 	private bool[] originalArrowStates;
 
 	private bool previewEnabled;
+    private bool scoreTest;
 
 	private bool testPitcher;
 
@@ -152,6 +153,7 @@ public sealed class PlayResultDisplay : MonoBehaviour
 	{
 		get
 		{
+			if (scoreTest) return true;
 			if (PreviewAvailable)
 			{
 				return previewEnabled;
@@ -283,6 +285,7 @@ public sealed class PlayResultDisplay : MonoBehaviour
 			return;
 		}
 		previewEnabled = enabled;
+        if (!enabled) scoreTest = false;
 		if (resultPreviewPanel != null)
 		{
 			resultPreviewPanel.SetActive(enabled);
@@ -694,7 +697,16 @@ public sealed class PlayResultDisplay : MonoBehaviour
 		if(broadcast)broadcast.NextBatters(true);
 	}
 
-	public void PreviewScore()
+	internal void TestScore()
+    {
+        if (gameObject.scene.name != "TestScene" || PauseMenuUI.IsPaused || NetworkGameSession.IsActive ||
+            !flow.IsReady || flow.RollingSlots || presentation == null || PreviewPanelActive || returningToPlay) return;
+        scoreTest = true;
+        SetResultPreview(true);
+        PreviewScore();
+    }
+
+    public void PreviewScore()
 	{
 		if (PreviewPanelActive && presentation != null && !PauseMenuUI.IsPaused)
 		{
@@ -783,7 +795,9 @@ public sealed class PlayResultDisplay : MonoBehaviour
 		}
 		if (previewUntil > 0f)
 		{
-			if (!PreviewPanelActive || Time.unscaledTime >= previewUntil)
+			if (scoreTest && presentation.IsShowingScore) return;
+            if (scoreTest && Time.unscaledTime >= previewUntil) { SetResultPreview(false); return; }
+            if (!PreviewPanelActive || Time.unscaledTime >= previewUntil)
 			{
 				GameState gameState = (PreviewPanelActive ? previewWalkOff : null);
 				Clear();

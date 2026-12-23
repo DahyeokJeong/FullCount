@@ -12,7 +12,7 @@ namespace FullCount
         public Button doublePlay, sacrificeFly;
         public Button[] runLevels, defenseLevels;
         public Button[] pitching;
-        public Button growthPreview,resetPitching;
+        public Button growthPreview,resetPitching,scorePreview;
         private MatchResultPanel results;
         private readonly int[] levels=new int[4];
         private readonly string[] statNames={"체력","구속","구위","제구"};
@@ -55,6 +55,7 @@ namespace FullCount
             if(pitching==null || pitching.Length!=4 || !resetPitching || !growthPreview)return;
             foreach(var button in pitching)if(!button)return;
             hasPitchTests=true;
+            if(scorePreview)scorePreview.onClick.AddListener(()=>flow.GetComponent<PlayResultDisplay>().TestScore());
             for(int i=0;i<4;i++){
                 int id=i;
                 pitching[i].onClick.AddListener(()=>PreviewSkill(id));
@@ -133,6 +134,7 @@ namespace FullCount
                 foreach(var b in pitching)b.gameObject.SetActive(debugging);
                 resetPitching.gameObject.SetActive(debugging);
                 growthPreview.gameObject.SetActive(debugging);
+                if(scorePreview)scorePreview.gameObject.SetActive(true);
             }
             if(hasRouletteControls){
                 foreach(var b in runLevels)b.gameObject.SetActive(debugging);
@@ -175,8 +177,10 @@ namespace FullCount
                 !(results && results.growthPanel && results.growthPanel.activeSelf) &&
                 (!roulette || !roulette.IsVisible) && !layout.PreviewingBonus && !flow.ReturningToPlay && flow.IsReady &&
                 !game.IsTimeoutPending && !pitch.IsCharging && layout.RollNumber>0;
+            available &= !flow.EffectsPreview;
             debugToggle.interactable=switchRole.interactable=available && !layout.Rolling &&
                 GameModeSelection.IsSingleMatch && !game.IsFinished;
+            if(scorePreview)scorePreview.interactable=available && !layout.Rolling && !(results && results.IsShowing);
             if(!debugging)return;
             if(queued>=0 && available && !layout.Rolling){
                 if(queued==0)layout.Bonus.PreviewContactTier=tier;

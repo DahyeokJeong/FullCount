@@ -147,6 +147,7 @@ public sealed class SweetSpotImpactEffect : MonoBehaviour
 
 	private void OnContact(bool sweetSpot)
 	{
+		BatHaptics.Contact(sweetSpot);
 		if (!playing)
 		{
 			Begin(flow.StrongBatContact ? ImpactGrade.Strong : (sweetSpot ? ImpactGrade.SweetSpot : ImpactGrade.Normal), flow.BatContactPoint);
@@ -183,9 +184,6 @@ public sealed class SweetSpotImpactEffect : MonoBehaviour
 		}
 		grade = kind;
 		if (perfectTitle) perfectTitle.gameObject.SetActive(kind == ImpactGrade.SweetSpot);
-#if !UNITY_EDITOR && (UNITY_ANDROID || UNITY_IOS)
-		if (kind == ImpactGrade.SweetSpot && GameSettingsPanel.VibrationEnabled) Handheld.Vibrate();
-#endif
 		activeDuration = kind switch
 		{
 			ImpactGrade.SweetSpot => sweetSpotDuration, 

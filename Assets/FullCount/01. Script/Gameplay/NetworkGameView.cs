@@ -29,11 +29,71 @@ public sealed class NetworkGameView : MonoBehaviour
 
 	private bool hasFrame;
 
-	private GameFrameMessage previous;
+	private readonly MatchMotion motion = new MatchMotion();
+    private readonly SwingHistory history = new SwingHistory();
+    private BatSwing localBat;
+    private float swingAt = -10, laneUntil, doorUntil, chargeUntil, chargeAt;
+    private bool predictedDoor, charging, swungThisPitch;
+    private int lane;
+    private float statsAt;
+    private int frames, packets, lastStarved;
+    internal int SwingStamp => motion.Stamp;
+
+    internal void SavePitch(uint sequence,uint play)
+    {
+        history.Store(sequence,play,Time.unscaledTimeAsDouble,Flow.IsPitching ? Flow.ArrivalTime : float.PositiveInfinity);
+    }
+
+    internal void GuestSwing(GameInputMessage input,double rtt)
+    {
+        if (history.Read(input.value,input.play,Time.unscaledTimeAsDouble,rtt,out float lead))
+            Flow.SwingFromSnapshot(lead);
+        else Flow.Swing();
+    }
+
+    internal bool Predict(GameNetworkAction action,int value)
+    {
+        float now=Time.unscaledTime;
+        if(action==GameNetworkAction.PauseResume || action==GameNetworkAction.PauseRequest)return true;
+        if (!hasFrame || session.MatchPaused) return false;
+        switch(action)
+        {
+            case GameNetworkAction.Swing:
+                if(!NetworkGameSession.LocalIsBatter || now-swingAt<.24f || swungThisPitch)return false;
+                swungThisPitch=Flow.IsPitching;
+                swingAt=now;
+                MatchAudio.Swing();
+                break;
+            case GameNetworkAction.Predict:
+                if(!Flow.Preparation.CanSelect || !NetworkGameSession.LocalIsBatter)return false;
+                lane=value;
+                laneUntil=now+.32f;
+                Flow.Preparation.ApplyNetwork(lane,current.prepared,current.revealed);
+                break;
+            case GameNetworkAction.Fork:
+                if(!Trap.CanOperate || NetworkGameSession.LocalIsBatter)return false;
+                predictedDoor=!(doorUntil>now?predictedDoor:Trap.IsAcceptingBall);
+                doorUntil=now+.25f;
+                break;
+            case GameNetworkAction.ChargeBegin:
+                charging=true;
+                chargeAt=now;
+                chargeUntil=now+.4f;
+                Pitch.ApplyNetwork(true,0);
+                break;
+            case GameNetworkAction.ChargeEnd:
+            case GameNetworkAction.ChargeCancel:
+                charging=false;
+                chargeUntil=now+.3f;
+                Pitch.ApplyNetwork(false,0);
+                break;
+        }
+        return true;
+    }
 
 	private GameFrameMessage current;
 
-	private float receivedAt;
+	
 
 	private NetworkGameSession session;
 
@@ -54,6 +114,7 @@ public sealed class NetworkGameView : MonoBehaviour
 		ball = Object.FindFirstObjectByType<PinballBall>();
 		ballBody = ball.GetComponent<Rigidbody>();
 		BatSwing batSwing = Object.FindFirstObjectByType<BatSwing>();
+		localBat = batSwing;
 		batBody = batSwing.GetComponent<Rigidbody>();
 		layout = flow.GetComponent<OutfieldResultLayout>();
 		preview = flow.GetComponent<PitchPreviewUI>();
@@ -175,11 +236,26 @@ public sealed class NetworkGameView : MonoBehaviour
 			return;
 		}
 		bool flag = !hasFrame || frame.play != current.play;
-		previous = (flag ? frame : current);
-		current = frame;
-		hasFrame = true;
-		receivedAt = Time.unscaledTime;
-		var priorState=Managers.GameState.State;
+		bool cut = flag || frame.matchPaused != current.matchPaused || frame.live != current.live ||
+            frame.contacted != current.contacted || frame.resultVisible != current.resultVisible;
+        if(flag) swungThisPitch=false;
+        if(flag || frame.matchPaused)
+        {
+            laneUntil=doorUntil=chargeUntil=0;
+            swingAt=-10;
+        }
+        if(frame.prepared || frame.prediction==lane)laneUntil=0;
+        if(frame.forkLocked || frame.contacted || frame.resultVisible)doorUntil=0;
+        if (frame.live || frame.resultVisible || (!frame.charging && !charging)) chargeUntil=0;
+        else if (charging && frame.charging && Time.unscaledTime < chargeUntil)
+            chargeUntil=Time.unscaledTime+.4f;
+        double now=Time.unscaledTimeAsDouble;
+        double sent=Mirror.NetworkClient.connection?.remoteTimeStamp ?? now;
+        motion.Push(frame,sent>0?sent:now,now,cut);
+        packets++;
+        current=frame;
+        hasFrame=true;
+        var priorState=Managers.GameState.State;
 		Managers.GameState.ApplyNetworkSnapshot(new GameState
 		{
 			Inning = frame.inning,
@@ -220,8 +296,8 @@ public sealed class NetworkGameView : MonoBehaviour
 			updatedState.LastResult.HasValue && Flow.TryGetComponent<BroadcastOverlay>(out var overlay))
 			overlay.Record(priorState,updatedState,updatedState.LastResult.Value);
 		Flow.ApplyNetwork(frame, flag);
-		Flow.Preparation.ApplyNetwork(frame.prediction, frame.prepared, frame.revealed);
-		Pitch.ApplyNetwork(frame.charging, frame.previewCharge);
+		Flow.Preparation.ApplyNetwork(Time.unscaledTime < laneUntil ? lane : frame.prediction, frame.prepared, frame.revealed);
+		if(Time.unscaledTime >= chargeUntil)Pitch.ApplyNetwork(frame.charging, frame.previewCharge);
 		ball.ApplyNetwork(frame.live, frame.settling, frame.settled);
 		Flow.GetComponent<PitchCountdownUI>()?.ApplyNetwork(frame.pitchCountdown);
 		layout.ApplyNetwork(frame.plateSkills,frame.outfield, frame.completedBatters, Flow.IsReady && !frame.resultVisible);
@@ -257,14 +333,32 @@ public sealed class NetworkGameView : MonoBehaviour
 			}
 			if (NetworkGameSession.IsRemote && hasFrame)
 			{
-				float t = Mathf.Clamp01((Time.unscaledTime - receivedAt) * 30f);
-				ballBody.position = Vector3.Lerp(previous.ballPosition, current.ballPosition, t);
-				ballBody.rotation = Quaternion.Slerp(previous.ballRotation, current.ballRotation, t);
-				batBody.position = Vector3.Lerp(Flow.Preparation.BatPositionFor(previous.prediction), Flow.Preparation.BatPositionFor(current.prediction), t);
-				batBody.rotation = Quaternion.Slerp(previous.batRotation, current.batRotation, t);
-				Trap.ApplyNetwork(Quaternion.Slerp(previous.trapRotation, current.trapRotation, t), current.forkLocked);
-				preview.ApplyNetwork(current);
-				result.RefreshPitchHudVisibility();
+				float now=Time.unscaledTime;
+                var pose=motion.Sample(Time.unscaledTimeAsDouble,Time.unscaledDeltaTime);
+                ballBody.position=pose.ball;
+                ballBody.rotation=pose.spin;
+                batBody.position=Flow.Preparation.BatPositionFor(localIsBatter ? Flow.Preparation.PredictionIndex : pose.lane);
+                batBody.rotation=localIsBatter && now-swingAt<.52f ? localBat.PreviewRotation(now-swingAt) : pose.bat;
+                Trap.ApplyNetwork(now<doorUntil ? Trap.PreviewRotation(predictedDoor,Time.unscaledDeltaTime) : pose.door,current.forkLocked);
+                var display=current;
+                if(now<chargeUntil)
+                {
+                    display.gaugeVisible=display.charging=charging;
+                    display.previewCharge=charging ? Pitch.PreviewCharge(now-chargeAt) : 0;
+                    Pitch.ApplyNetwork(charging,display.previewCharge);
+                }
+                preview.ApplyNetwork(display);
+                frames++;
+                if(statsAt==0) statsAt=now;
+                if(now-statsAt>=5f)
+                {
+                    float span=now-statsAt;
+                    Debug.Log($"[FullCount Net] FPS {frames/span:F1} | RTT {Mirror.NetworkTime.rtt*1000:F0} ms | snapshots {packets/span:F1}/s | jitter {motion.JitterMs:F1} ms | stalled frames {motion.Starved-lastStarved}");
+                    statsAt=now;
+                    lastStarved=motion.Starved;
+                    frames=packets=0;
+                }
+                result.RefreshPitchHudVisibility();
 			}
 		}
 	}

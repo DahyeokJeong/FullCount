@@ -444,7 +444,8 @@ public sealed class NetworkGameSession : MonoBehaviour
 		}
 		else if (NetworkClient.isConnected)
 		{
-			NetworkClient.Send(gameInputMessage);
+			if (action == GameNetworkAction.Swing) gameInputMessage.value = Instance.view.SwingStamp;
+            if (Instance.view.Predict(action,value)) NetworkClient.Send(gameInputMessage);
 		}
 		return true;
 	}
@@ -550,7 +551,8 @@ public sealed class NetworkGameSession : MonoBehaviour
 				preparation.ConfirmReady();
 				break;
 			case GameNetworkAction.Swing:
-				flow.Swing();
+				if (flag2) flow.Swing();
+                else view.GuestSwing(input, connection.rtt);
 				break;
 			case GameNetworkAction.ChargeBegin:
 				view.Pitch.BeginCharge(int.MinValue);
@@ -632,8 +634,10 @@ public sealed class NetworkGameSession : MonoBehaviour
 		{
 			return;
 		}
-		nextFrame = Time.unscaledTimeAsDouble + 1.0 / 30.0;
+		// Accumulate the deadline so a small frame overrun does not halve the send rate.
+        nextFrame = System.Math.Max(nextFrame + 1.0 / 30.0, Time.unscaledTimeAsDouble + .001);
 		GameFrameMessage message = view.Capture(++frameSequence, play);
+		view.SavePitch(frameSequence,play);
 		message.pausesLeft = Limit - guestUsed;
 		message.pauseRemaining = MatchPaused ? PauseRemaining : 0;
 		message.pausePending = PausePending;

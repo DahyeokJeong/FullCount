@@ -82,7 +82,10 @@ public sealed class PitchTrapdoor : MonoBehaviour
 		}
 	}
 
-	public Quaternion NetworkRotation => hinge.rotation;
+	internal Quaternion PreviewRotation(bool open,float dt) =>
+        Quaternion.Euler(Mathf.MoveTowards(angle,open ? openingAngle : 0f,400f*dt),0,0);
+
+    public Quaternion NetworkRotation => hinge.rotation;
 
 	public void AllowCapturedBallBelowBoard(Collider ball)
 	{
